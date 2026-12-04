@@ -44,9 +44,10 @@ DEFAULTS: dict[str, Any] = {
     "voice": {
         "engine": "whisper",
         "mic": "",
-        "whisper_model": "base",
+        "whisper_model": "auto",  # the most accurate model that's quick on this PC
         "language": "auto",  # what Whisper listens for: "auto" = any language, worked out per sentence
-        "device": "cpu",
+        "words": [],  # names and words Whisper should expect: games, friends, your channel
+        "device": "auto",  # an NVIDIA graphics card when it works, else the CPU
         "sensitivity": 1.0,
         "pause_seconds": 0.7,
         "pc_sound": False,

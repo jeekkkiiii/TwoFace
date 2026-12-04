@@ -69,14 +69,55 @@ def language_code(cfg) -> str | None:
     return LANGUAGES.get(lang, lang if len(lang) in (2, 3) and lang.isalpha() else None)
 
 
-def whisper_model_name(cfg) -> str:
-    """English-only models (base.en, ...) can't hear other languages: listening for any language uses the
+def whisper_model_name(cfg, device: str = "cpu") -> str:
+    """The Whisper model to load. "auto": the most accurate one that's still quick on this device.
+    English-only models (base.en, ...) can't hear other languages: listening for any language uses the
     multilingual model of the same size."""
-    name = str(cfg.voice.whisper_model).strip()
+    name = str(cfg.voice.whisper_model or "auto").strip()
     lang = language_code(cfg)
+    if name.lower() == "auto":
+        # On an NVIDIA graphics card, large-v3-turbo: close to Whisper's best and quick there.
+        # On the CPU, small: much more accurate than base and still about a second per sentence.
+        name = "large-v3-turbo" if device == "cuda" else ("small.en" if lang == "en" else "small")
     if name.endswith(".en") and lang != "en":
         return name[:-3]
     return name
+
+
+def _has_gpu() -> bool:
+    try:
+        import ctranslate2
+
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
+
+
+def _gpu_libraries() -> None:
+    """On Windows, lets Whisper find NVIDIA's CUDA libraries when they were installed with pip
+    (nvidia-cublas-cu12, nvidia-cudnn-cu12)."""
+    if sys.platform != "win32":
+        return
+    import os
+    import site
+
+    for base in site.getsitepackages():
+        for lib in ("cublas", "cudnn", "cuda_runtime"):
+            path = os.path.join(base, "nvidia", lib, "bin")
+            if os.path.isdir(path):
+                os.add_dll_directory(path)
+                os.environ["PATH"] = path + os.pathsep + os.environ.get("PATH", "")
+
+
+def hint_words(cfg) -> str:
+    """Words Whisper should expect: "chat" (otherwise often heard as "Chad"), your name and voice.words."""
+    words = ["Chat", str(cfg.streamer.name or "").strip()]
+    extra = getattr(cfg.voice, "words", []) or []
+    words += [extra] if isinstance(extra, str) else [str(w) for w in extra]
+    return ", ".join(w.strip() for w in words if w and w.strip())[:300]
+
+
+model_info = ""  # which model is loaded, and where, for the control panel
 
 
 _model = None
@@ -84,28 +125,54 @@ _model_lock = threading.Lock()
 
 
 def load_whisper(cfg, report: Callable[[str], None]):
-    """The Whisper model, loaded once and shared by the mic and PC sound (both can transcribe at the same time)."""
-    global _model
-    model_name = whisper_model_name(cfg)
-    if _model is None:
-        report(f"loading Whisper '{model_name}' (first run downloads it)...")
-        log.info("Loading Whisper '%s' (first run downloads it)...", model_name)
+    """The Whisper model, loaded once and shared by the mic and PC sound (both can transcribe at the same time).
+    voice.device "auto" uses an NVIDIA graphics card when it works, and the CPU otherwise."""
+    global _model, model_info
     with _model_lock:
-        if _model is None:
-            from faster_whisper import WhisperModel
+        if _model is not None:
+            return _model
+        from faster_whisper import WhisperModel
 
-            device = str(cfg.voice.device or "cpu")
-            _model = WhisperModel(model_name, device=device,
-                                  compute_type="int8" if device == "cpu" else "default", num_workers=2)
-        return _model
+        want = str(cfg.voice.device or "auto").strip().lower()
+        if want in ("auto", "gpu"):
+            devices = ["cuda", "cpu"] if _has_gpu() else ["cpu"]
+        elif want == "cuda":
+            devices = ["cuda", "cpu"]  # asked for, but if it can't work, the CPU still can
+        else:
+            devices = ["cpu"]
+        for device in devices:
+            name = whisper_model_name(cfg, device)
+            where = "graphics card" if device == "cuda" else "CPU"
+            report(f"loading Whisper '{name}' on the {where} (the first time, it downloads it)...")
+            log.info("Loading Whisper '%s' on the %s...", name, where)
+            try:
+                if device == "cuda":
+                    _gpu_libraries()
+                model = WhisperModel(name, device=device, compute_type="int8" if device == "cpu" else "default",
+                                     num_workers=2)
+                if device == "cuda":
+                    # A missing CUDA library only shows up once Whisper runs: try it on a second of silence.
+                    import numpy as np
+
+                    list(model.transcribe(np.zeros(SAMPLE_RATE, dtype="float32"), language="en", beam_size=1)[0])
+            except Exception as e:
+                if device == devices[-1]:
+                    raise
+                log.warning("Whisper can't use the graphics card (%s); using the CPU instead.", e)
+                continue
+            _model, model_info = model, f"Whisper {name} on the {where}"
+            log.info("Loaded %s", model_info)
+            return _model
 
 
-def transcribe(model, audio, language: str | None, recent: str = "") -> tuple[str, str]:
+def transcribe(model, audio, language: str | None, recent: str = "", hints: str = "") -> tuple[str, str]:
     """Text of what's said in `audio` ("" for nothing, noise or music), and the language Whisper is sure it's in
     ("" when unsure). Parts with no talking are skipped first.
     With language None, Whisper works out the language of each sentence. A short sentence is hard to tell:
-    when it isn't sure, it's taken as `recent`, the last language it was sure of."""
-    opts = dict(beam_size=1, vad_filter=True, condition_on_previous_text=False)
+    when it isn't sure, it's taken as `recent`, the last language it was sure of.
+    `hints`: names and words to expect, so they're spelled right."""
+    # beam_size 5 weighs several guesses at each word instead of taking the first: fewer mistakes.
+    opts = dict(beam_size=5, vad_filter=True, condition_on_previous_text=False, hotwords=hints or None)
     segments, info = model.transcribe(audio, language=language, **opts)
     sure = ""
     if language is None:
@@ -114,7 +181,14 @@ def transcribe(model, audio, language: str | None, recent: str = "") -> tuple[st
         elif recent and info.language != recent:
             segments, info = model.transcribe(audio, language=recent, **opts)
     parts = [s.text for s in segments if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0]
-    return clean_transcript(" ".join(parts)), sure
+    text = clean_transcript(" ".join(parts))
+    if hints and len(hints) > 6 and _bare(text) == _bare(hints):
+        return "", sure  # Whisper read the hint words back out of noise
+    return text, sure
+
+
+def _bare(text: str) -> str:
+    return re.sub(r"[^\w]+", " ", text).strip().lower()
 
 
 def _pick_device(spec: str):
@@ -270,7 +344,7 @@ class WhisperListener:
             mic_name = sd.query_devices(dev if dev is not None else sd.default.device[0])["name"]
         except Exception:
             mic_name = "default microphone"
-        self.status = f"listening on {mic_name}"
+        self.status = f"listening on {mic_name} ({model_info})" if model_info else f"listening on {mic_name}"
         log.info(self.status)
 
         seg = Segmenter(float(self.cfg.voice.sensitivity), float(self.cfg.voice.pause_seconds))
@@ -290,7 +364,7 @@ class WhisperListener:
     def _transcribe(self, model, audio) -> None:
         t0 = time.time()
         try:
-            text, sure = transcribe(model, audio, self._lang, self._recent)
+            text, sure = transcribe(model, audio, self._lang, self._recent, hint_words(self.cfg))
         except Exception as e:
             log.warning("Transcription failed: %s", e)
             return
@@ -523,7 +597,7 @@ class PcSoundListener:
                 continue
             t0 = time.time()
             try:
-                text, sure = transcribe(self._model, audio, self._lang, self._recent)
+                text, sure = transcribe(self._model, audio, self._lang, self._recent, hint_words(self.cfg))
             except Exception as e:
                 log.warning("Transcription of PC sound failed: %s", e)
                 continue
