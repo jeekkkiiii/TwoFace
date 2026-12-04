@@ -109,9 +109,9 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
   PC sound   : {"on" if cfg.voice.pc_sound else "off (switch it on in the control panel)"}
 
   1. In OBS add a Browser Source with this URL (width 420, height 800):
-       http://{shown}:{port}/overlay
+       http://{shown}:{port}/overlay{q}
   2. Open the control panel in your browser:
-       http://{shown}:{port}/panel
+       http://{shown}:{port}/panel{q}
 """ + ("  Closing the TwoFace window stops it.\n" if args.app else "  Press Ctrl+C to stop.\n"))
     if args.app:
         desktop.open_window(desktop.panel_url(cfg) + "?app=1" + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))
@@ -202,7 +202,7 @@ def main(argv=None) -> None:
 
             print("\n" + list_pc_sound())
         except Exception as e:
-            print(f"\nCouldn't list PC sound devices: {e}")
+            print(f"\nCouldn't list PC sound devices: {e or type(e).__name__} (is a sound device connected?)")
         return
     try:
         asyncio.run(amain(args, cfg, cfg_path, windowed))

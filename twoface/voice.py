@@ -427,7 +427,7 @@ class PcSoundListener:
                                "(or start.sh) once to install it.")
                     continue
                 except Exception as e:  # e.g. no sound server on Linux
-                    self._fail(f"couldn't open PC sound: {e}")
+                    self._fail(f"couldn't open PC sound: {e or type(e).__name__}")
                     continue
             worked = False
             try:
@@ -454,7 +454,7 @@ class PcSoundListener:
                     log.warning("PC sound stopped (%s). Trying again...", e)
                     self._stop.wait(1.0)
                 else:
-                    self._fail(f"couldn't listen to PC sound: {e}")
+                    self._fail(f"couldn't listen to PC sound: {e or type(e).__name__}")
             finally:
                 self._device = ""
                 self.level = 0.0

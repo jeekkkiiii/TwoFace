@@ -127,9 +127,12 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
 | `claude.stop_at_percent` | Stop asking Claude when a plan limit reaches this % (default 95). |
 | `chat.when_stopped` | While stopped: `canned` (free pre-written lines) or `silent`. |
+| `chat.only_when_live` | `true`: chat stays quiet, and uses nothing, unless OBS is streaming or recording. Default `false`. |
 | `chat.ambient_interval` | Seconds between batches while you're quiet (default 45). Each batch is spread over that time. |
 | `chat.talk_gap` | While you talk, chat answers your questions within seconds and everything else at most every this many seconds (default 12). |
 | `screen.max_size` | Screenshot size sent to Claude (default 1024). `1280` for tiny on-screen text, `768` to save more. |
+| `screen.ambient_max_size` | A smaller screenshot for batches where chat is just watching (default 512). Replies to what you say still use `max_size`. |
+| `server.host` | Keep `127.0.0.1`. Set `0.0.0.0` only if OBS runs on another PC: every URL then needs the access token TwoFace prints when it starts (`?token=...`, also saved in `access_token.txt`). |
 | `screen.resend_after` | While you talk, a new screenshot at most every this many seconds (default 15), unless the scene changes or you say "look". |
 
 **Overlay styles** go at the end of the Browser Source URL:
@@ -174,11 +177,12 @@ The defaults already keep usage low. If you want to stretch it further:
 - `claude.model = "sonnet"` uses noticeably less of your limit than Opus, with slightly plainer reactions. `"haiku"` uses far less, but its reactions are simpler.
 - Raise `chat.ambient_interval` to `60` and `chat.talk_gap` to `20`. Chat stays as busy, but reacts more slowly.
 - Set `screen.max_size = 768`. Fine for most games; small text gets harder to read.
+- Set `chat.only_when_live = true`, so nothing is used while you're setting up and OBS isn't streaming or recording yet.
 - Pause chat from the control panel when you're away. Nothing is sent while it's paused.
 
 The control panel shows how many batches chat has written, and what they would have cost at API prices, so you get a feel for how much you're using.
 
-**With an API account** (`connection = "api"`), the default Opus model costs roughly **US$0.50–1.60 per hour** (more the more you talk), Sonnet about half that, and Haiku a few cents. The panel shows a running estimate. Your Claude Console usage page has the exact numbers.
+**With an API account** (`connection = "api"`), the default Opus model costs roughly **US$0.50–1.60 per hour** (more the more you talk), Sonnet about half that, and Haiku a few cents. `claude.ambient_model = "claude-haiku-5-5"` uses Haiku for the batches where chat is just watching and keeps your main model for replies to you. The panel shows a running estimate. Your Claude Console usage page has the exact numbers.
 
 ## Tips
 
