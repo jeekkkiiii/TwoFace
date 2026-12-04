@@ -7,3 +7,6 @@ __pycache__/
 
 # What TwoFace writes when it runs from the desktop icon
 twoface.log
+
+# The access token for opening TwoFace from other devices
+access_token.txt

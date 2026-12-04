@@ -28,7 +28,10 @@ def already_running(cfg) -> bool:
     """True if a TwoFace already answers on this port (say, the icon was clicked twice)."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # straight to this PC, never a proxy
     try:
-        with opener.open(panel_url(cfg), timeout=1.5) as r:
+        from .server import access_token
+
+        token = access_token(cfg)
+        with opener.open(panel_url(cfg) + (f"?token={token}" if token else ""), timeout=1.5) as r:
             return b"TwoFace" in r.read(4000)
     except Exception:
         return False

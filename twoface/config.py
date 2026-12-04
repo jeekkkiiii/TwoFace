@@ -46,7 +46,7 @@ DEFAULTS: dict[str, Any] = {
         "sensitivity": 1.0,
         "pause_seconds": 0.7,
     },
-    "server": {"host": "127.0.0.1", "port": 8765},
+    "server": {"host": "127.0.0.1", "port": 8765, "token": ""},
 }
 
 
@@ -74,6 +74,10 @@ def load(path: str | None = None) -> tuple[SimpleNamespace, Path]:
         print(f"Created {cfg_path.name} from the example. Edit it to customise your chat.")
     data: dict[str, Any] = {}
     if cfg_path.exists():
+        try:  # it may hold your API key and OBS password: readable by you only (no effect on Windows)
+            cfg_path.chmod(0o600)
+        except OSError:
+            pass
         with cfg_path.open("rb") as f:
             data = tomllib.load(f)
     merged = _merge(DEFAULTS, data)

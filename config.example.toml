@@ -129,3 +129,6 @@ pause_seconds = 0.7
 # The overlay and control panel are served here. Keep 127.0.0.1 unless OBS runs on another PC.
 host = "127.0.0.1"
 port = 8765
+# Only matters when TwoFace is reachable from other devices (host = "0.0.0.0"): the secret every URL needs,
+# as ?token=... Leave it empty and TwoFace makes one and saves it in access_token.txt.
+token = ""

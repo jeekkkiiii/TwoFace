@@ -19,7 +19,7 @@ from . import desktop
 from .brain import ClaudeBrain, DemoBrain
 from .director import Director
 from .screen import make_grabber
-from .server import Hub, PanelLog, make_app
+from .server import Hub, PanelLog, access_token, make_app
 from .viewers import build_roster
 
 log = logging.getLogger("twoface")
@@ -77,7 +77,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
             # Clicked twice? The first TwoFace may still be starting: show its window instead.
             for _ in range(20):
                 if desktop.already_running(cfg):
-                    desktop.open_window(desktop.panel_url(cfg) + "?app=1")
+                    desktop.open_window(desktop.panel_url(cfg) + "?app=1" + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))
                     return
                 await asyncio.sleep(0.5)
         raise CantStart(f"Couldn't start on port {port} ({e.strerror}). Is TwoFace already running? "
@@ -92,6 +92,8 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
         voice_ref["listener"] = listener
 
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
+    token = access_token(cfg)
+    q = f"?token={token}" if token else ""
     print(f"""
   TwoFace is running  (settings: {cfg_path})
   Chat brain : {"demo (canned messages)" if args.demo else f"{cfg.claude.model} via " + ("API key" if connection == "api" else "your Claude subscription (Claude Code)")}
@@ -105,7 +107,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
        http://{shown}:{port}/panel
 """ + ("  Closing the TwoFace window stops it.\n" if args.app else "  Press Ctrl+C to stop.\n"))
     if args.app:
-        desktop.open_window(desktop.panel_url(cfg) + "?app=1")
+        desktop.open_window(desktop.panel_url(cfg) + "?app=1" + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))
 
     async def status_pump():
         # Mic level and status for the control panel.
@@ -166,7 +168,7 @@ def main(argv=None) -> None:
     if args.port:
         cfg.server.port = args.port
     if args.app and desktop.already_running(cfg):
-        desktop.open_window(desktop.panel_url(cfg) + "?app=1")  # already running: just show its window
+        desktop.open_window(desktop.panel_url(cfg) + "?app=1" + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))  # already running: just show its window
         return
     if windowed:
         desktop.write_to_log_file()

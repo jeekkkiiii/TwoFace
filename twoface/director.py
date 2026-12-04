@@ -76,6 +76,7 @@ class Director:
         self.transcript.append((time.time(), text))
         await self.hub.to_panels({"type": "transcript", "text": text, "t": time.time()})
         self._speech.append(text)
+        del self._speech[:-10]  # while paused, keep only the latest lines
         if TO_CHAT.search(text):
             self._to_chat = True
         if self.cfg.chat.react_to_voice:

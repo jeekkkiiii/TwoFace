@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import hmac
 import logging
+import secrets
 import time
 from collections import deque
 from pathlib import Path
@@ -16,6 +18,33 @@ from .moods import MOODS, parse_moods
 
 log = logging.getLogger("twoface.server")
 STATIC = Path(__file__).resolve().parent / "static"
+LOCAL_NAMES = ("localhost", "127.0.0.1", "::1")
+TOKEN_FILE = Path(__file__).resolve().parent.parent / "access_token.txt"
+
+
+def exposed(cfg) -> bool:
+    """True when TwoFace listens on every network interface, not just this PC."""
+    return str(cfg.server.host) in ("0.0.0.0", "::", "")
+
+
+def access_token(cfg) -> str:
+    """The secret needed to open TwoFace from another device. Empty when it's only reachable from this PC
+    (unless server.token is set). Kept in access_token.txt so OBS URLs keep working after a restart."""
+    token = str(getattr(cfg.server, "token", "") or "").strip()
+    if token or not exposed(cfg):
+        return token
+    try:
+        token = TOKEN_FILE.read_text("utf-8").strip()
+    except OSError:
+        token = ""
+    if len(token) < 16:
+        token = secrets.token_urlsafe(24)
+        TOKEN_FILE.write_text(token + "\n", "utf-8")
+        try:
+            TOKEN_FILE.chmod(0o600)
+        except OSError:
+            pass
+    return token
 
 
 class Hub:
@@ -55,7 +84,36 @@ class Hub:
 
 
 def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Application:
-    app = web.Application()
+    token = access_token(cfg)
+    local_only = not exposed(cfg)
+    allowed_hosts = set(LOCAL_NAMES) | {str(cfg.server.host).lower()}
+
+    @web.middleware
+    async def guard(request: web.Request, handler):
+        # Host check on every route: stops DNS rebinding, where a website points its own domain at
+        # 127.0.0.1 and then reads your screenshots or drives chat as if it were "same origin".
+        hostname = request.host.rsplit(":", 1)[0].strip("[]").lower()
+        if local_only and hostname not in allowed_hosts:
+            raise web.HTTPForbidden(text="TwoFace only accepts connections from this PC.")
+        # Anything that changes something must come from TwoFace's own pages, not another website.
+        origin = request.headers.get("Origin")
+        changes = request.method != "GET" or request.path == "/ws"
+        if changes and origin and urlparse(origin).netloc != request.host:
+            raise web.HTTPForbidden(text="TwoFace only accepts connections from its own pages.")
+        # Reachable from the network: everything but the logo needs the access token.
+        set_cookie = False
+        if token and not request.path.startswith("/static/"):
+            given = request.query.get("token") or request.cookies.get("twoface_token") or ""
+            if not hmac.compare_digest(given.encode(), token.encode()):
+                raise web.HTTPUnauthorized(text="TwoFace needs its access token: add ?token=... to the URL "
+                                                "(it's printed when TwoFace starts, and saved in access_token.txt).")
+            set_cookie = request.query.get("token") is not None
+        resp = await handler(request)
+        if set_cookie and not resp.prepared:
+            resp.set_cookie("twoface_token", token, httponly=True, samesite="Strict", max_age=365 * 86400)
+        return resp
+
+    app = web.Application(middlewares=[guard])
 
     async def overlay(_):
         return web.FileResponse(STATIC / "overlay.html")
@@ -63,8 +121,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
     async def panel(_):
         return web.FileResponse(STATIC / "panel.html")
 
-    async def root(_):
-        raise web.HTTPFound("/panel")
+    async def root(request):
+        raise web.HTTPFound("/panel" + (f"?token={token}" if token and request.query.get("token") else ""))
 
     async def last_shot(_):
         d = director_ref["director"]
@@ -74,15 +132,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
                             headers={"Cache-Control": "no-store"})
 
     async def ws_handler(request: web.Request):
-        # Only our own pages may connect. Otherwise any website open in your browser could
-        # reach ws://localhost and make chat say things on stream.
-        origin = request.headers.get("Origin")
-        hostname = request.host.rsplit(":", 1)[0].strip("[]").lower()
-        local_only = str(cfg.server.host) not in ("0.0.0.0", "::")
-        if (origin and urlparse(origin).netloc != request.host) or (
-            local_only and hostname not in ("localhost", "127.0.0.1", "::1", str(cfg.server.host).lower())
-        ):
-            raise web.HTTPForbidden(text="TwoFace only accepts connections from its own pages.")
+        # The guard middleware has already checked Host, Origin and the access token.
         role = request.query.get("role", "overlay")
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
