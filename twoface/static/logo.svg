@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    
+    <radialGradient id="bg-grad" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#1D1F2E" />
+      <stop offset="100%" stop-color="#0B0C10" />
+    </radialGradient>
+
+    
+    <linearGradient id="left-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A855F7" />
+      <stop offset="50%" stop-color="#7C3AED" />
+      <stop offset="100%" stop-color="#4C1D95" />
+    </linearGradient>
+
+    
+    <linearGradient id="right-grad" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#67E8F9" />
+      <stop offset="50%" stop-color="#06B6D4" />
+      <stop offset="100%" stop-color="#0E7490" />
+    </linearGradient>
+
+    
+    <linearGradient id="beam-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0" />
+      <stop offset="20%" stop-color="#E879F9" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="1" />
+      <stop offset="80%" stop-color="#22D3EE" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0" />
+    </linearGradient>
+
+    
+    <filter id="neon-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  
+  <rect width="400" height="400" rx="88" fill="url(#bg-grad)" />
+  <rect x="10" y="10" width="380" height="380" rx="78" fill="none" stroke="#26293B" stroke-width="2" />
+
+  
+  <circle cx="200" cy="200" r="158" fill="none" stroke="#1E2130" stroke-width="1.5" stroke-dasharray="6 6" />
+  <circle cx="200" cy="200" r="144" fill="none" stroke="#2B2F45" stroke-width="1" />
+  
+  
+  <line x1="200" y1="32" x2="200" y2="46" stroke="#475569" stroke-width="2" stroke-linecap="round" />
+  <line x1="200" y1="354" x2="200" y2="368" stroke="#475569" stroke-width="2" stroke-linecap="round" />
+  <line x1="32" y1="200" x2="46" y2="200" stroke="#7C3AED" stroke-width="2" stroke-linecap="round" />
+  <line x1="354" y1="200" x2="368" y2="200" stroke="#06B6D4" stroke-width="2" stroke-linecap="round" />
+
+  
+  <g id="left-mask">
+    
+    <path d="M 195 84
+             C 140 84, 96 122, 96 184
+             C 96 218, 110 245, 130 264
+             L 112 308
+             L 158 286
+             C 170 291, 182 294, 195 294
+             Z" fill="url(#left-grad)" />
+
+    
+    <path d="M 195 96
+             C 148 96, 110 130, 110 184
+             C 110 212, 121 236, 138 253
+             L 127 284
+             L 160 269
+             C 171 273, 183 276, 195 276
+             Z" fill="none" stroke="#D8B4FE" stroke-width="1.5" stroke-opacity="0.35" />
+
+    
+    <path d="M 114 156 L 136 156 L 146 146 L 172 146" fill="none" stroke="#E9D5FF" stroke-width="1.5" stroke-opacity="0.4" stroke-linecap="round" />
+    <circle cx="174" cy="146" r="2.5" fill="#E9D5FF" fill-opacity="0.7" />
+    
+    <path d="M 118 224 L 142 224 L 154 236 L 180 236" fill="none" stroke="#E9D5FF" stroke-width="1.5" stroke-opacity="0.4" stroke-linecap="round" />
+    <circle cx="182" cy="236" r="2.5" fill="#E9D5FF" fill-opacity="0.7" />
+
+    
+    <rect x="128" y="172" width="54" height="24" rx="12" fill="#0F1017" />
+    <circle cx="141" cy="184" r="4" fill="#F3E8FF" />
+    <circle cx="155" cy="184" r="4" fill="#D8B4FE" fill-opacity="0.8" />
+    <circle cx="169" cy="184" r="4" fill="#A855F7" fill-opacity="0.6" />
+
+    
+    <path d="M 150 216 Q 172 220 195 218" fill="none" stroke="#0F1017" stroke-width="5" stroke-linecap="round" />
+  </g>
+
+  
+  <g id="right-mask">
+    
+    <path d="M 205 84
+             C 260 84, 304 122, 304 184
+             C 304 236, 274 282, 224 292
+             C 217 293, 211 294, 205 294
+             Z" fill="url(#right-grad)" />
+
+    
+    <path d="M 205 96
+             C 252 96, 290 130, 290 184
+             C 290 230, 263 270, 220 278
+             C 215 279, 210 279, 205 279
+             Z" fill="none" stroke="#CFFAFE" stroke-width="1.5" stroke-opacity="0.4" />
+
+    
+    <g stroke="#0F1017" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.35">
+      <line x1="268" y1="202" x2="268" y2="212" />
+      <line x1="275" y1="196" x2="275" y2="218" />
+      <line x1="282" y1="200" x2="282" y2="214" />
+    </g>
+
+    
+    <path d="M 224 156 Q 248 142 272 154" fill="none" stroke="#0F1017" stroke-width="5.5" stroke-linecap="round" />
+
+    
+    <path d="M 226 184 Q 246 164 268 184" fill="none" stroke="#0F1017" stroke-width="6.5" stroke-linecap="round" />
+
+    
+    <path d="M 205 218 L 262 218 C 260 246, 234 258, 205 256 Z" fill="#0F1017" />
+    
+    <path d="M 212 246 Q 232 238 248 245 C 240 253, 224 256, 212 254 Z" fill="#22D3EE" fill-opacity="0.55" />
+  </g>
+
+  
+  
+  <line x1="200" y1="68" x2="200" y2="314" stroke="#0B0C10" stroke-width="8" stroke-linecap="round" />
+  
+  <line x1="200" y1="64" x2="200" y2="318" stroke="url(#beam-grad)" stroke-width="2.5" stroke-linecap="round" filter="url(#neon-glow)" />
+
+  
+  <polygon points="200,56 205,64 200,72 195,64" fill="#E879F9" />
+  <polygon points="200,310 205,318 200,326 195,318" fill="#22D3EE" />
+
+  
+  <g fill="#A855F7" opacity="0.8">
+    <path d="M 76 112 L 79 119 L 86 122 L 79 125 L 76 132 L 73 125 L 66 122 L 73 119 Z" />
+  </g>
+  <g fill="#22D3EE" opacity="0.8">
+    <path d="M 326 266 L 328 271 L 333 273 L 328 275 L 326 280 L 324 275 L 319 273 L 324 271 Z" />
+  </g>
+</svg>

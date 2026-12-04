@@ -1,4 +1,6 @@
-# Fake Chat for OBS
+<p align="center"><img src="twoface/static/logo.svg" alt="TwoFace logo" width="160"></p>
+
+<h1 align="center">TwoFace</h1>
 
 An AI chat audience for your stream. Fake viewers type into a chat box on your stream, and they react to:
 
@@ -13,7 +15,7 @@ It's handy for practising talking on stream, for keeping your energy up when nob
 
 ```
  OBS  ── screenshot every few seconds ──┐
-                                         ├─►  Fake Chat (runs on your PC)  ──►  Claude writes the messages
+                                         ├─►  TwoFace (runs on your PC)  ──►  Claude writes the messages
  Mic  ── your voice → text (Whisper) ───┘                 │
                                                           ▼
                               Chat overlay in OBS (Browser Source) + control panel in your browser
@@ -32,11 +34,11 @@ It's handy for practising talking on stream, for keeping your energy up when nob
 
 ### 1. Download this folder
 
-Click **Code → Download ZIP** on GitHub and unzip it somewhere, for example `Documents\FakeChat`.
+Click **Code → Download ZIP** on GitHub and unzip it somewhere, for example `Documents\TwoFace`.
 
 ### 2. Connect it to your Claude subscription
 
-Fake Chat uses your own Claude plan through **Claude Code**, Anthropic's command-line app. You sign in to Claude Code yourself, and Fake Chat runs it in the background. Fake Chat never sees or stores your login.
+TwoFace uses your own Claude plan through **Claude Code**, Anthropic's command-line app. You sign in to Claude Code yourself, and TwoFace runs it in the background. TwoFace never sees or stores your login.
 
 1. Install Claude Code:
    - **Windows** (PowerShell): `irm https://claude.ai/install.ps1 | iex`
@@ -46,10 +48,10 @@ Fake Chat uses your own Claude plan through **Claude Code**, Anthropic's command
 That's it: `config.toml` uses `connection = "subscription"` by default.
 
 What you should know:
-- **It uses your plan's usage limits, and never costs extra.** Fake Chat's messages come out of the same allowance as your Claude chats and Claude Code. Before you reach a limit, Fake Chat stops asking Claude, then starts again by itself when the limit resets (see [Will it cost me extra?](#will-it-cost-me-extra)).
+- **It uses your plan's usage limits, and never costs extra.** TwoFace's messages come out of the same allowance as your Claude chats and Claude Code. Before you reach a limit, TwoFace stops asking Claude, then starts again by itself when the limit resets (see [Will it cost me extra?](#will-it-cost-me-extra)).
 - **It's for you only.** Anthropic's terms allow signing in to Claude Code with your own subscription. Don't share your Claude login or run this for other people on your plan.
-- Fake Chat starts Claude Code with no tools, no plugins and no project files, and doesn't save these runs in your Claude Code history.
-- To answer quicker, Fake Chat starts the next batch's Claude Code as soon as one batch is done. It waits, loaded, until chat needs it. Waiting doesn't use any of your allowance, so you may see an extra Claude Code in Task Manager.
+- TwoFace starts Claude Code with no tools, no plugins and no project files, and doesn't save these runs in your Claude Code history.
+- To answer quicker, TwoFace starts the next batch's Claude Code as soon as one batch is done. It waits, loaded, until chat needs it. Waiting doesn't use any of your allowance, so you may see an extra Claude Code in Task Manager.
 
 <details>
 <summary>Using a Claude API account instead</summary>
@@ -67,14 +69,14 @@ port = 4455
 password = "the password from OBS"
 ```
 
-### 4. Start Fake Chat
+### 4. Start TwoFace
 
-- **Windows:** double-click `start.bat`. It puts a **Fake Chat** icon on your desktop and opens the control panel in its own window. From then on, start Fake Chat from the desktop icon.
+- **Windows:** double-click `start.bat`. It puts a **TwoFace** icon on your desktop and opens the control panel in its own window. From then on, start TwoFace from the desktop icon.
 - **Mac/Linux:** run `./start.sh` in a terminal (or `./start.sh --app` for the control panel in its own window).
 
 The first launch takes a few minutes. It installs what it needs and downloads the speech-to-text model (about 150 MB). After that it starts in seconds.
 
-On Windows, Fake Chat runs as one window: **closing the window stops Fake Chat** (and the chat in OBS), so minimise it while you stream. Prefer the old terminal window? Run `start.bat --console`.
+On Windows, TwoFace runs as one window: **closing the window stops TwoFace** (and the chat in OBS), so minimise it while you stream. Prefer the old terminal window? Run `start.bat --console`.
 
 ### 5. Add the chat to OBS
 
@@ -87,7 +89,7 @@ Drag it where you want it. Done!
 
 ### 6. The control panel
 
-On Windows it opens by itself as the Fake Chat window. You can also open **http://localhost:8765/panel** in any browser. Here you can:
+On Windows it opens by itself as the TwoFace window. You can also open **http://localhost:8765/panel** in any browser. Here you can:
 
 - check that chat can see your screen (it shows the last screenshot) and hear you (mic level meter and "what chat heard you say"),
 - pause chat, make it talk now, clear it, or switch between quiet, normal and busy,
@@ -95,7 +97,7 @@ On Windows it opens by itself as the Fake Chat window. You can also open **http:
 - turn glazing on or off: on, chat showers you with compliments; off (the default), no flattery, just reactions,
 - type a line to chat instead of saying it (good for testing),
 - watch a running estimate of the cost, and how quickly chat answers (seconds until the first message goes up, and until the whole batch is written),
-- read Fake Chat's messages, like which Claude account it's using or why it stopped.
+- read TwoFace's messages, like which Claude account it's using or why it stopped.
 
 ## Try it free first
 
@@ -138,7 +140,7 @@ Example: `http://localhost:8765/overlay?theme=bubble&size=20&fade=60`
 
 ## Usage and costs
 
-Fake Chat asks Claude for a batch of messages about every 45 seconds while you're quiet. When you talk, chat answers questions and greetings within a few seconds, and gathers up everything else you say into one batch about every 12 seconds. That's roughly 80–300 requests per hour, depending on how much you talk. It's set up to use as little of your plan as it can without making chat worse:
+TwoFace asks Claude for a batch of messages about every 45 seconds while you're quiet. When you talk, chat answers questions and greetings within a few seconds, and gathers up everything else you say into one batch about every 12 seconds. That's roughly 80–300 requests per hour, depending on how much you talk. It's set up to use as little of your plan as it can without making chat worse:
 
 - **Screenshots only when they add something.** A 1024-pixel screenshot goes with each "just watching" batch. While you're talking, chat reuses what it saw a few seconds ago unless the scene changes or you say something like "look at this". A screen that hasn't changed is never sent again.
 - **Bigger, rarer batches.** Each batch writes enough messages for the next 45 seconds, with reactions to the screen first, so chat is just as busy with a third fewer requests.
@@ -148,20 +150,20 @@ Fake Chat asks Claude for a batch of messages about every 45 seconds while you'r
 
 ### Will it cost me extra?
 
-**No.** With your subscription (the default), Fake Chat only uses the usage that's already included in your plan. The one way a Claude plan can cost more is **usage credits**: an optional setting that lets you keep going past your limits and pay for what you use. Two things stop that from happening:
+**No.** With your subscription (the default), TwoFace only uses the usage that's already included in your plan. The one way a Claude plan can cost more is **usage credits**: an optional setting that lets you keep going past your limits and pay for what you use. Two things stop that from happening:
 
 1. **Keep usage credits off.** They're off unless you turned them on. Check at [claude.ai → Settings → Usage](https://claude.ai/settings/usage). With them off, hitting a limit just means Claude says "not right now" until it resets. Nothing is charged. This is the only switch that makes extra charges impossible, and the control panel warns you if it's on.
-2. **Fake Chat's spending guard** (always on):
-   - It only runs if Claude Code is signed in with your Claude subscription. If Claude Code would bill an API key, a Console account, or a cloud provider instead, Fake Chat refuses to start Claude chat and tells you why.
+2. **TwoFace's spending guard** (always on):
+   - It only runs if Claude Code is signed in with your Claude subscription. If Claude Code would bill an API key, a Console account, or a cloud provider instead, TwoFace refuses to start Claude chat and tells you why.
    - It checks your plan usage (5-hour and weekly limits) when it starts and every few minutes after that, more often as you get close. These checks don't use any of your allowance.
    - When any limit reaches **95%** (`claude.stop_at_percent`), it stops sending anything to Claude. It also stops right away if Claude Code reports that a limit is reached or that usage credits have started being used.
-   - While stopped, chat shows free canned lines (or nothing, with `chat.when_stopped = "silent"`). When the limit resets, Fake Chat checks your usage again and switches Claude back on by itself.
+   - While stopped, chat shows free canned lines (or nothing, with `chat.when_stopped = "silent"`). When the limit resets, TwoFace checks your usage again and switches Claude back on by itself.
 
 The control panel shows your plan usage ("5-hour limit 42% · weekly limit 18%") and, while stopped, why and roughly when it resets.
 
 ### Making your plan last longer
 
-Fake Chat's usage comes out of the same allowance as your Claude chats and Claude Code. How far that goes depends on your plan and the model; Max and Ultra go much further than Pro. To make it last longer:
+TwoFace's usage comes out of the same allowance as your Claude chats and Claude Code. How far that goes depends on your plan and the model; Max and Ultra go much further than Pro. To make it last longer:
 
 The defaults already keep usage low. If you want to stretch it further:
 
@@ -185,18 +187,18 @@ The control panel shows how many batches chat has written, and what they would h
 
 | Problem | Fix |
 | --- | --- |
-| Panel says "can't reach OBS" | OBS must be open, with Tools → WebSocket Server Settings → Enable ticked, and the port and password in `config.toml` must match. Restart Fake Chat after changing the config. |
-| Panel says "Claude Code isn't installed" | Do [step 2](#2-connect-it-to-your-claude-subscription), then open a **new** terminal (or restart your PC) and start Fake Chat again. If it still can't find it, put the full path to `claude.exe` in `claude.cli_path`. |
-| Panel says "isn't signed in" | Run `claude` in a terminal, sign in (or type `/login`), then restart Fake Chat. Chat runs in demo mode until then. |
+| Panel says "can't reach OBS" | OBS must be open, with Tools → WebSocket Server Settings → Enable ticked, and the port and password in `config.toml` must match. Restart TwoFace after changing the config. |
+| Panel says "Claude Code isn't installed" | Do [step 2](#2-connect-it-to-your-claude-subscription), then open a **new** terminal (or restart your PC) and start TwoFace again. If it still can't find it, put the full path to `claude.exe` in `claude.cli_path`. |
+| Panel says "isn't signed in" | Run `claude` in a terminal, sign in (or type `/login`), then restart TwoFace. Chat runs in demo mode until then. |
 | Panel says "Stopped to protect your plan" | A plan limit is at 95% or more. Nothing is sent to Claude until it resets, and then chat switches back on by itself. Next time, use a lighter model or slow chat down. |
-| Panel says Claude Code "is using an API key" or a cloud provider | Claude Code would bill that instead of your plan, so Fake Chat won't use it. Run `claude`, type `/login`, choose your Claude subscription account, and remove any `ANTHROPIC_API_KEY` or `apiKeyHelper` you set up for Claude Code. |
+| Panel says Claude Code "is using an API key" or a cloud provider | Claude Code would bill that instead of your plan, so TwoFace won't use it. Run `claude`, type `/login`, choose your Claude subscription account, and remove any `ANTHROPIC_API_KEY` or `apiKeyHelper` you set up for Claude Code. |
 | Panel warns "Usage credits are ON" | Turn them off at claude.ai → Settings → Usage if you want extra charges to be impossible. |
 | Panel says your plan can't use a model | Set `claude.model = "sonnet"` in `config.toml`. |
 | (API account) "No Claude credentials found" or "credit balance is too low" | Sign in with `ant auth login` or set `api_key`, and add credits in the Claude Console under Billing. |
 | Chat doesn't hear me | Check the level meter in the panel while you talk. Pick the right mic with `voice.mic`, or raise `voice.sensitivity` (try `1.5`–`2`). |
 | Chat reacts to my keyboard or game sound | Lower `voice.sensitivity` (try `0.7`) and use headphones. |
-| The overlay is blank in OBS | Is Fake Chat still running? Right-click the Browser Source → Refresh. |
-| The desktop icon does nothing | Wait a few seconds: the window opens once Fake Chat has started. If it still doesn't, look in `fakechat.log` in the Fake Chat folder, or run `start.bat --console` to see what's wrong. |
+| The overlay is blank in OBS | Is TwoFace still running? Right-click the Browser Source → Refresh. |
+| The desktop icon does nothing | Wait a few seconds: the window opens once TwoFace has started. If it still doesn't, look in `twoface.log` in the TwoFace folder, or run `start.bat --console` to see what's wrong. |
 | The desktop icon stopped working after moving the folder | Double-click `start.bat` in the new place; it updates the icon. |
 | Port 8765 is already in use | Start with `--port 8790` and use that port in the URLs. |
 | Whisper is slow | Use `voice.whisper_model = "tiny.en"`, or `voice.device = "cuda"` with an NVIDIA GPU. |
@@ -204,7 +206,7 @@ The control panel shows how many batches chat has written, and what they would h
 ## For the curious
 
 ```
-fakechat/
+twoface/
   __main__.py    starts everything
   desktop.py     the desktop app: its own window, the desktop icon, no terminal
   director.py    decides when chat talks and spaces messages out like real typing

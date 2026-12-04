@@ -1,10 +1,10 @@
 """Writes chat with your Claude subscription, by running Claude Code (`claude -p`) in the background.
 
-Fake Chat never sees or stores your login: you sign in to Claude Code yourself, through Anthropic's own
-sign-in, and Fake Chat runs the unmodified `claude` program for each batch of messages. Usage counts
+TwoFace never sees or stores your login: you sign in to Claude Code yourself, through Anthropic's own
+sign-in, and TwoFace runs the unmodified `claude` program for each batch of messages. Usage counts
 against your plan's limits, the same as your chats and Claude Code sessions.
 
-Spending guard: Fake Chat only runs when Claude Code is signed in with a Claude subscription (never an
+Spending guard: TwoFace only runs when Claude Code is signed in with a Claude subscription (never an
 API key or pay-per-use account), watches your plan's usage, and stops asking Claude before a limit is
 reached, so it never runs on paid usage credits. It starts again by itself once the limit has reset.
 """
@@ -26,16 +26,16 @@ from pathlib import Path
 from .brain import Batch, Context, LineFeed, Usage, build_system_prompt, user_content
 from .viewers import Viewer
 
-log = logging.getLogger("fakechat.subscription")
+log = logging.getLogger("twoface.subscription")
 
 INSTALL_HINT = (
     "Claude Code isn't installed. Install it (Windows PowerShell: irm https://claude.ai/install.ps1 | iex, "
     "Mac/Linux: curl -fsSL https://claude.ai/install.sh | bash), open a new terminal, run `claude` once "
-    "and sign in with your Claude account, then restart Fake Chat."
+    "and sign in with your Claude account, then restart TwoFace."
 )
 LOGIN_HINT = (
     "Claude Code isn't signed in to your Claude subscription. Open a terminal, run `claude`, type /login and "
-    "choose your Claude account (not a Console/API account), then restart Fake Chat."
+    "choose your Claude account (not a Console/API account), then restart TwoFace."
 )
 # A Claude Code started ahead of time is replaced once it has waited this long (seconds), so it never
 # sits on an old login.
@@ -107,14 +107,14 @@ class SubscriptionBrain:
 
         # Spending guard state.
         self.account_ok = False
-        self.stop_reason: str | None = None   # set while Fake Chat has stopped asking Claude
+        self.stop_reason: str | None = None   # set while TwoFace has stopped asking Claude
         self.stop_until: float | None = None  # when the limit resets, if known
         self.next_check = 0.0                 # next plan-usage check
         self.plan_usage = ""                  # e.g. "5-hour limit 42% · weekly limit 18%"
         self.plan_warning = ""                # e.g. usage credits are switched on
 
         # An empty folder to run in, so Claude Code doesn't pick up project files, and the prompt as a file.
-        self.workdir = Path(tempfile.mkdtemp(prefix="fakechat-"))
+        self.workdir = Path(tempfile.mkdtemp(prefix="twoface-"))
         self.prompt_file = self.workdir / "chat-prompt.txt"
         self.prompt_file.write_text(build_system_prompt(cfg, roster), encoding="utf-8")
 
@@ -191,14 +191,14 @@ class SubscriptionBrain:
         provider = acct.get("apiProvider") or "firstParty"
         if init is None:
             self._auth_problem("Couldn't ask Claude Code which account it's signed in with. "
-                               "Update it with `claude update`, then restart Fake Chat.")
+                               "Update it with `claude update`, then restart TwoFace.")
         elif provider != "firstParty":
             self._auth_problem(f"Claude Code is set up to use {provider}, which is billed separately from "
-                               "your Claude plan. Fake Chat won't run on it.")
+                               "your Claude plan. TwoFace won't run on it.")
         elif acct.get("apiKeySource"):
             self._auth_problem(f"Claude Code is using an API key ({acct['apiKeySource']}), which is billed per use, "
-                               "so Fake Chat won't run on it. Open a terminal, run `claude`, type /login and choose "
-                               "your Claude subscription account, then restart Fake Chat.")
+                               "so TwoFace won't run on it. Open a terminal, run `claude`, type /login and choose "
+                               "your Claude subscription account, then restart TwoFace.")
         elif not acct.get("subscriptionType"):
             self._auth_problem(LOGIN_HINT)
         else:
@@ -238,7 +238,7 @@ class SubscriptionBrain:
         if credits.get("is_enabled") and not self.plan_warning:
             log.warning("Usage credits are switched on in your Claude account (claude.ai > Settings > Usage).")
         self.plan_warning = (
-            "Usage credits are ON in your Claude account. Fake Chat still stops before your limit, but to make "
+            "Usage credits are ON in your Claude account. TwoFace still stops before your limit, but to make "
             "extra charges impossible, turn them off at claude.ai → Settings → Usage."
             if credits.get("is_enabled") else "")
 
@@ -246,7 +246,7 @@ class SubscriptionBrain:
         self.plan_usage = " · ".join(f"{n} {p:.0f}%" for n, p, _ in rows) or "no plan limits reported"
         worst = max(rows, key=lambda r: r[1], default=None)
         if worst and worst[1] >= self.stop_at:
-            self._stop(f"your {worst[0]} is {worst[1]:.0f}% used (Fake Chat stops at {self.stop_at:.0f}%)", worst[2])
+            self._stop(f"your {worst[0]} is {worst[1]:.0f}% used (TwoFace stops at {self.stop_at:.0f}%)", worst[2])
         elif self.stop_reason:
             log.info("Plan usage is back under the limit; Claude chat resumes.")
             self.stop_reason, self.stop_until = None, None
@@ -267,7 +267,7 @@ class SubscriptionBrain:
             return
         if info.get("utilization") is not None and float(info["utilization"]) * 100 >= self.stop_at:
             self._stop(f"your plan's limit is {float(info['utilization']) * 100:.0f}% used "
-                       f"(Fake Chat stops at {self.stop_at:.0f}%)", resets)
+                       f"(TwoFace stops at {self.stop_at:.0f}%)", resets)
         elif info.get("status") == "allowed_warning":
             self.next_check = min(self.next_check, time.time() + 30)  # getting close: look again soon
 
@@ -285,7 +285,7 @@ class SubscriptionBrain:
     def _stopped_status(self) -> str:
         filler = "free canned lines" if str(self.cfg.chat.when_stopped).lower() != "silent" else "nothing"
         when = (f"until it resets at about {_clock(self.stop_until)}" if self.stop_until
-                else "until it resets (Fake Chat checks every 10 minutes)")
+                else "until it resets (TwoFace checks every 10 minutes)")
         return (f"Stopped to protect your plan: {self.stop_reason}. Nothing is sent to Claude {when}; "
                 f"chat shows {filler} meanwhile.")
 
@@ -481,7 +481,7 @@ class SubscriptionBrain:
             proc.kill()
 
     def close(self) -> None:
-        """When Fake Chat stops."""
+        """When TwoFace stops."""
         self._closed = True
         spare, self._spare = self._spare, None
         if spare is not None and spare[0].returncode is None:

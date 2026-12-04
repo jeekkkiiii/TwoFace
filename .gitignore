@@ -5,5 +5,5 @@ config.toml
 __pycache__/
 *.pyc
 
-# What Fake Chat writes when it runs from the desktop icon
-fakechat.log
+# What TwoFace writes when it runs from the desktop icon
+twoface.log

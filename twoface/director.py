@@ -15,7 +15,7 @@ from .moods import OLD_TONES, parse_moods
 from .screen import Grabber, Shot, _fingerprint, looks_same
 from .viewers import Viewer
 
-log = logging.getLogger("fakechat.director")
+log = logging.getLogger("twoface.director")
 
 # Said to chat (a question, a greeting, "chat ..."): answer quickly. Anything else can wait for talk_gap.
 TO_CHAT = re.compile(

@@ -1,4 +1,4 @@
-# Fake Chat settings.
+# TwoFace settings.
 # On first launch this file is copied to config.toml. Edit config.toml, then restart.
 
 [streamer]
@@ -10,7 +10,7 @@ description = "A small, chill variety stream. Mostly games, some chatting."
 language = "English"
 
 [claude]
-# How Fake Chat reaches Claude:
+# How TwoFace reaches Claude:
 #   "subscription"  your own Claude Pro/Max/Ultra plan, through Claude Code installed on this PC.
 #                   Install Claude Code, run `claude` once and sign in. Usage counts against your
 #                   plan's limits (shared with your chats and Claude Code), no extra bill.
@@ -27,10 +27,10 @@ effort = "low"
 # Only for connection = "api". Leave blank to use `ant auth login` or ANTHROPIC_API_KEY.
 # If you paste a key here, never share or upload this file.
 api_key = ""
-# Only for connection = "subscription", if Fake Chat can't find Claude Code by itself:
+# Only for connection = "subscription", if TwoFace can't find Claude Code by itself:
 # the full path to claude.exe (Windows) or claude (Mac/Linux).
 cli_path = ""
-# Spending guard (connection = "subscription"): Fake Chat stops asking Claude when any of your plan's
+# Spending guard (connection = "subscription"): TwoFace stops asking Claude when any of your plan's
 # limits (5-hour or weekly) reaches this percentage, so it never runs into paid usage credits.
 # It starts again by itself after the limit resets. 95 also leaves a little for your own Claude use.
 stop_at_percent = 95
@@ -113,7 +113,7 @@ password = ""
 #   "off"     chat doesn't listen (you can still type lines in the control panel)
 engine = "whisper"
 # Microphone name (or part of it) or number. Blank = system default.
-# Run `python -m fakechat --list-mics` to see the names.
+# Run `python -m twoface --list-mics` to see the names.
 mic = ""
 # Whisper model: tiny.en, base.en, small.en (English only, more accurate as you go right),
 # or tiny, base, small, medium for other languages.

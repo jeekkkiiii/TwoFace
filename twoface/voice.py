@@ -11,7 +11,7 @@ import time
 from collections import deque
 from typing import Awaitable, Callable
 
-log = logging.getLogger("fakechat.voice")
+log = logging.getLogger("twoface.voice")
 
 SAMPLE_RATE = 16000
 FRAME = 480  # 30 ms
@@ -45,7 +45,7 @@ def _pick_device(spec: str):
     for i, d in enumerate(sd.query_devices()):
         if d.get("max_input_channels", 0) > 0 and spec.lower() in d["name"].lower():
             return i
-    raise ValueError(f"No microphone matching '{spec}'. Run: python -m fakechat --list-mics")
+    raise ValueError(f"No microphone matching '{spec}'. Run: python -m twoface --list-mics")
 
 
 def clean_transcript(text: str) -> str:

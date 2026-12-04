@@ -3,29 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fake Chat control panel</title>
-<link rel="icon" href="/static/icon.png">
+<title>TwoFace control panel</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="icon" href="/static/icon.png" type="image/png" sizes="256x256">
 <style>
   :root {
-    --bg: #0f1015;
-    --card: #181a22;
-    --line: #2a2d38;
-    --text: #e9e9ef;
-    --dim: #9a9cab;
-    --accent: #7c5cff;
-    --ok: #2fbf71;
+    /* TwoFace's colours, from the logo */
+    --bg: #0b0c10;
+    --card: #14151f;
+    --raised: #1d1f2e;
+    --line: #26293b;
+    --line-hi: #3a3f5c;
+    --text: #eceaf5;
+    --dim: #9a9db5;
+    --purple: #a855f7;
+    --accent: #7c3aed;
+    --cyan: #22d3ee;
+    --pink: #e879f9;
+    --brand: linear-gradient(90deg, #a855f7, #7c3aed 45%, #06b6d4 55%, #22d3ee);
+    --ok: #22d3ee;
     --warn: #f2b33d;
     --bad: #ef5a5a;
     font-family: "Inter", "Segoe UI", Roboto, Arial, sans-serif;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+  body { margin: 0; background: radial-gradient(ellipse at 50% -10%, #1d1f2e 0, var(--bg) 60%) fixed; color: var(--text); font-size: 14px; }
   header {
-    display: flex; align-items: center; gap: 12px; padding: 14px 20px;
-    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 12px; padding: 12px 20px; position: relative;
   }
-  header h1 { font-size: 16px; margin: 0; font-weight: 700; }
+  header::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--brand); opacity: .55; }
+  header img { width: 34px; height: 34px; display: block; }
+  header h1 {
+    font-size: 19px; margin: 0; font-weight: 800; letter-spacing: -.01em;
+    background: var(--brand); -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
   #conn { font-size: 12px; color: var(--dim); }
   #app-hint { margin-left: auto; font-size: 12px; color: var(--dim); }
   main {
@@ -42,28 +54,29 @@
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--dim); vertical-align: 1px; }
   .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
   button, select, input[type=text] {
-    font: inherit; color: var(--text); background: #232633; border: 1px solid var(--line);
+    font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
     border-radius: 8px; padding: 8px 12px;
   }
+  input[type=text]:focus { outline: none; border-color: var(--purple); box-shadow: 0 0 0 3px rgba(168, 85, 247, .18); }
   button { cursor: pointer; }
-  button:hover { border-color: #444a5c; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:hover { border-color: var(--line-hi); }
+  button.primary { background: linear-gradient(135deg, var(--purple), var(--accent)); border-color: transparent; color: #fff; }
   button.on { background: var(--bad); border-color: var(--bad); color: #fff; }
   input[type=text] { flex: 1; min-width: 0; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .seg button { border: 0; border-radius: 0; background: transparent; padding: 7px 12px; }
-  .seg button.sel { background: #2d3142; }
+  .seg button.sel { background: rgba(124, 58, 237, .35); color: #fff; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chips button { padding: 6px 11px; border-radius: 16px; text-transform: capitalize; }
-  .chips button.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .meter { height: 8px; background: #232633; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  .chips button.sel { background: linear-gradient(135deg, var(--purple), var(--accent)); border-color: transparent; color: #fff; }
+  .meter { height: 8px; background: var(--raised); border-radius: 4px; overflow: hidden; margin-top: 8px; }
   .meter div { height: 100%; width: 0; background: var(--ok); transition: width .12s linear; }
   .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .stat { background: #1f2230; border-radius: 8px; padding: 8px 10px; }
+  .stat { background: var(--raised); border-radius: 8px; padding: 8px 10px; }
   .stat b { display: block; font-size: 18px; }
   .stat span { color: var(--dim); font-size: 12px; }
   .hint { color: var(--dim); font-size: 12px; line-height: 1.5; margin: 8px 0 0; }
-  code { background: #232633; padding: 2px 6px; border-radius: 5px; font-size: 12.5px; }
+  code { background: var(--raised); color: var(--cyan); padding: 2px 6px; border-radius: 5px; font-size: 12.5px; }
   #shot { width: 100%; border-radius: 8px; display: none; margin-top: 10px; border: 1px solid var(--line); }
   #chat, #heard { height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
   #heard { height: 180px; }
@@ -82,9 +95,10 @@
 </head>
 <body>
 <header>
-  <h1>Fake Chat</h1>
+  <img src="/static/logo.svg" alt="">
+  <h1>TwoFace</h1>
   <span id="conn">connecting...</span>
-  <span id="app-hint" hidden>Closing this window stops Fake Chat. Minimise it to keep chat going.</span>
+  <span id="app-hint" hidden>Closing this window stops TwoFace. Minimise it to keep chat going.</span>
 </header>
 <main>
   <div class="col">
@@ -179,7 +193,7 @@
       <ul id="notes"><li class="empty">Nothing yet.</li></ul>
     </section>
     <section>
-      <h2>Messages from Fake Chat</h2>
+      <h2>Messages from TwoFace</h2>
       <div id="log"><span class="empty">Nothing yet.</span></div>
     </section>
   </div>
@@ -189,10 +203,10 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   let ws = null, paused = false, voiceEngine = "off", language = "English", moods = [];
-  // Opened as Fake Chat's own window (the desktop app): closing it stops Fake Chat.
+  // Opened as TwoFace's own window (the desktop app): closing it stops TwoFace.
   const appWindow = new URLSearchParams(location.search).get("app") === "1";
-  const win = Math.random().toString(36).slice(2) + Date.now().toString(36);  // this window, for Fake Chat
-  if (appWindow) { document.title = "Fake Chat"; $("app-hint").hidden = false; }
+  const win = Math.random().toString(36).slice(2) + Date.now().toString(36);  // this window, for TwoFace
+  if (appWindow) { document.title = "TwoFace"; $("app-hint").hidden = false; }
   const overlayUrl = location.origin + "/overlay";
   $("url").textContent = overlayUrl;
   $("copy").onclick = () => navigator.clipboard.writeText(overlayUrl).then(() => { $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy", 1500); });
@@ -264,8 +278,8 @@
     ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=panel" + (appWindow ? "&app=1&win=" + win : ""));
     ws.onopen = () => { $("conn").textContent = "connected"; $("chat").replaceChildren(); };
     ws.onclose = () => {
-      $("conn").textContent = appWindow ? "Fake Chat has stopped. Start it again from the Fake Chat icon on your desktop."
-                                        : "disconnected: is Fake Chat still running?";
+      $("conn").textContent = appWindow ? "TwoFace has stopped. Start it again from the TwoFace icon on your desktop."
+                                        : "disconnected: is TwoFace still running?";
       setTimeout(connect, 1500);
     };
     ws.onmessage = (e) => {
@@ -284,7 +298,7 @@
         $("s-voice").textContent = ev.status;
         setDot("d-voice", /^listening/.test(ev.status) ? (ev.speaking ? "ok" : "ok") : /loading|starting/.test(ev.status) ? "warn" : "bad");
         $("level").style.width = Math.round(ev.level * 100) + "%";
-        $("level").style.background = ev.speaking ? "var(--accent)" : "var(--ok)";
+        $("level").style.background = ev.speaking ? "linear-gradient(90deg, var(--purple), var(--pink))" : "var(--ok)";
       } else if (ev.type === "hello") {
         voiceEngine = ev.voice_engine; language = ev.language;
         const box = $("moods"), normal = box.firstElementChild;
@@ -308,7 +322,7 @@
     };
   }
   connect();
-  // Tell Fake Chat this window is closing (a reload reconnects straight away, so it keeps running).
+  // Tell TwoFace this window is closing (a reload reconnects straight away, so it keeps running).
   addEventListener("pagehide", () => { if (appWindow) navigator.sendBeacon("/api/closing?win=" + win); });
 
   $("pause").onclick = () => send({ type: paused ? "resume" : "pause" });

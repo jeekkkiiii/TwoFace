@@ -15,7 +15,7 @@ import anthropic
 from .moods import FLATTERY, GLAZE_ANSWERS, GLAZE_LINES, MOODS, glaze_text, mood_text
 from .viewers import Viewer
 
-log = logging.getLogger("fakechat.brain")
+log = logging.getLogger("twoface.brain")
 
 # US$ per million tokens: (input, output). Cache reads/writes are priced from input below.
 PRICES = {

@@ -14,7 +14,7 @@ from aiohttp import WSMsgType, web
 
 from .moods import MOODS, parse_moods
 
-log = logging.getLogger("fakechat.server")
+log = logging.getLogger("twoface.server")
 STATIC = Path(__file__).resolve().parent / "static"
 
 
@@ -24,15 +24,15 @@ class Hub:
     def __init__(self):
         self.overlays: set[web.WebSocketResponse] = set()
         self.panels: set[web.WebSocketResponse] = set()
-        self.log: deque[dict] = deque(maxlen=100)  # Fake Chat's recent messages, for the panel
-        # Control panels open as Fake Chat's own window (desktop app): connection -> window id.
+        self.log: deque[dict] = deque(maxlen=100)  # TwoFace's recent messages, for the panel
+        # Control panels open as TwoFace's own window (desktop app): connection -> window id.
         self.app_windows: dict[web.WebSocketResponse, str] = {}
         self.closing: set[str] = set()   # windows that said they're closing (not just reloading)
         self.last_window = ""            # the last window to disconnect
         self.window_closed_at: float | None = None  # when the last window was closed
 
     def window_gone(self, win: str) -> None:
-        """Fake Chat stops shortly after its last window is closed. Both the window's goodbye and its
+        """TwoFace stops shortly after its last window is closed. Both the window's goodbye and its
         connection closing are needed, in either order: a reload says goodbye but reconnects at once,
         and a window put to sleep disconnects without saying goodbye."""
         if not self.app_windows and win == self.last_window and win in self.closing and self.window_closed_at is None:
@@ -82,7 +82,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
         if (origin and urlparse(origin).netloc != request.host) or (
             local_only and hostname not in ("localhost", "127.0.0.1", "::1", str(cfg.server.host).lower())
         ):
-            raise web.HTTPForbidden(text="Fake Chat only accepts connections from its own pages.")
+            raise web.HTTPForbidden(text="TwoFace only accepts connections from its own pages.")
         role = request.query.get("role", "overlay")
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
@@ -167,7 +167,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
 
 
 class PanelLog(logging.Handler):
-    """Fake Chat's messages (what the terminal window shows) go to the control panel too."""
+    """TwoFace's messages (what the terminal window shows) go to the control panel too."""
 
     def __init__(self, hub: Hub, loop: asyncio.AbstractEventLoop):
         super().__init__(logging.INFO)

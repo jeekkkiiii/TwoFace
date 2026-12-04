@@ -1,11 +1,11 @@
-"""Start Fake Chat:  python -m fakechat   (add --demo to try it without Claude, --app for its own window)."""
+"""Start TwoFace:  python -m twoface   (add --demo to try it without Claude, --app for its own window)."""
 
 from __future__ import annotations
 
 import sys
 
 if sys.version_info < (3, 11):
-    sys.exit("Fake Chat needs Python 3.11 or newer. Get it from https://www.python.org/downloads/")
+    sys.exit("TwoFace needs Python 3.11 or newer. Get it from https://www.python.org/downloads/")
 
 import argparse
 import asyncio
@@ -22,7 +22,7 @@ from .screen import make_grabber
 from .server import Hub, PanelLog, make_app
 from .viewers import build_roster
 
-log = logging.getLogger("fakechat")
+log = logging.getLogger("twoface")
 WINDOW_GRACE = 4  # seconds after the window closes, in case it was only reloading
 
 
@@ -31,13 +31,13 @@ class CantStart(Exception):
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(prog="fakechat", description="An AI chat audience for your OBS stream.")
+    p = argparse.ArgumentParser(prog="twoface", description="An AI chat audience for your OBS stream.")
     p.add_argument("--config", help="path to a config file (default: config.toml next to this app)")
     p.add_argument("--demo", action="store_true", help="canned messages instead of Claude (free, for testing)")
     p.add_argument("--app", action="store_true",
-                   help="open the control panel in its own window; closing it stops Fake Chat")
+                   help="open the control panel in its own window; closing it stops TwoFace")
     p.add_argument("--console", action="store_true", help="run in this terminal window (start.bat does the rest)")
-    p.add_argument("--make-shortcut", action="store_true", help="put a Fake Chat icon on the Windows desktop and exit")
+    p.add_argument("--make-shortcut", action="store_true", help="put a TwoFace icon on the Windows desktop and exit")
     p.add_argument("--list-mics", action="store_true", help="list microphones and exit")
     p.add_argument("--port", type=int, help="override server.port")
     p.add_argument("--verbose", action="store_true", help="more logging")
@@ -74,13 +74,13 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
         await runner.cleanup()
         logging.getLogger().removeHandler(panel_log)
         if args.app:
-            # Clicked twice? The first Fake Chat may still be starting: show its window instead.
+            # Clicked twice? The first TwoFace may still be starting: show its window instead.
             for _ in range(20):
                 if desktop.already_running(cfg):
                     desktop.open_window(desktop.panel_url(cfg) + "?app=1")
                     return
                 await asyncio.sleep(0.5)
-        raise CantStart(f"Couldn't start on port {port} ({e.strerror}). Is Fake Chat already running? "
+        raise CantStart(f"Couldn't start on port {port} ({e.strerror}). Is TwoFace already running? "
                         f"Otherwise pick another port: set server.port in config.toml, or start with --port.")
 
     engine = str(cfg.voice.engine).lower()
@@ -93,7 +93,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
 
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
     print(f"""
-  Fake Chat is running  (settings: {cfg_path})
+  TwoFace is running  (settings: {cfg_path})
   Chat brain : {"demo (canned messages)" if args.demo else f"{cfg.claude.model} via " + ("API key" if connection == "api" else "your Claude subscription (Claude Code)")}
   Viewers    : {len(roster)}
   Screen     : {cfg.screen.mode}
@@ -103,7 +103,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
        http://{shown}:{port}/overlay
   2. Open the control panel in your browser:
        http://{shown}:{port}/panel
-""" + ("  Closing the Fake Chat window stops it.\n" if args.app else "  Press Ctrl+C to stop.\n"))
+""" + ("  Closing the TwoFace window stops it.\n" if args.app else "  Press Ctrl+C to stop.\n"))
     if args.app:
         desktop.open_window(desktop.panel_url(cfg) + "?app=1")
 
@@ -123,12 +123,12 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
                 await director.push_status()
 
     async def window_closed():
-        # Desktop app: Fake Chat stops when its window is closed (a reload just reconnects).
+        # Desktop app: TwoFace stops when its window is closed (a reload just reconnects).
         while True:
             await asyncio.sleep(0.5)
             closed_at = hub.window_closed_at
             if closed_at and not hub.app_windows and time.time() - closed_at >= WINDOW_GRACE:
-                log.info("The Fake Chat window was closed, so Fake Chat is stopping.")
+                log.info("The TwoFace window was closed, so TwoFace is stopping.")
                 return
 
     tasks = [asyncio.create_task(director.run()), asyncio.create_task(status_pump()),
@@ -155,13 +155,13 @@ def main(argv=None) -> None:
     if args.make_shortcut:
         print(desktop.make_shortcut())
         return
-    # Started from the desktop icon there's no terminal window: messages go to fakechat.log and the panel,
+    # Started from the desktop icon there's no terminal window: messages go to twoface.log and the panel,
     # and problems are shown in a pop-up.
     windowed = args.app and sys.stdout is None
     try:
         cfg, cfg_path = config_mod.load(args.config)
     except Exception as e:
-        desktop.tell(f"There's a mistake in config.toml, so Fake Chat can't start:\n\n{e}", windowed or args.app)
+        desktop.tell(f"There's a mistake in config.toml, so TwoFace can't start:\n\n{e}", windowed or args.app)
         return
     if args.port:
         cfg.server.port = args.port
@@ -188,14 +188,14 @@ def main(argv=None) -> None:
     try:
         asyncio.run(amain(args, cfg, cfg_path, windowed))
     except KeyboardInterrupt:
-        print("\nBye! Fake Chat stopped.")
+        print("\nBye! TwoFace stopped.")
     except CantStart as e:
         desktop.tell(str(e), windowed)
     except Exception as e:
         if not windowed:
             raise
-        log.exception("Fake Chat stopped because of an error")
-        desktop.tell(f"Fake Chat stopped because of an error:\n\n{e}\n\nDetails are in {desktop.LOG_FILE}", True)
+        log.exception("TwoFace stopped because of an error")
+        desktop.tell(f"TwoFace stopped because of an error:\n\n{e}\n\nDetails are in {desktop.LOG_FILE}", True)
 
 
 if __name__ == "__main__":

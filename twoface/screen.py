@@ -9,7 +9,7 @@ import logging
 import time
 from dataclasses import dataclass
 
-log = logging.getLogger("fakechat.screen")
+log = logging.getLogger("twoface.screen")
 
 
 @dataclass

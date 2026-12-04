@@ -1,7 +1,7 @@
 @echo off
-REM Double-click to start Fake Chat on Windows. It sets things up the first time, puts a Fake Chat icon
+REM Double-click to start TwoFace on Windows. It sets things up the first time, puts a TwoFace icon
 REM on your desktop and opens the control panel in its own window. Use the desktop icon after that.
-REM   start.bat --console   runs Fake Chat in this window instead (also --demo, --list-mics, ...)
+REM   start.bat --console   runs TwoFace in this window instead (also --demo, --list-mics, ...)
 cd /d "%~dp0"
 
 where py >nul 2>nul
@@ -22,10 +22,10 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 if "%~1"=="" (
-    ".venv\Scripts\python.exe" -m fakechat --make-shortcut
-    start "" ".venv\Scripts\pythonw.exe" -m fakechat --app
+    ".venv\Scripts\python.exe" -m twoface --make-shortcut
+    start "" ".venv\Scripts\pythonw.exe" -m twoface --app
     exit /b 0
 )
 
-".venv\Scripts\python.exe" -m fakechat %*
+".venv\Scripts\python.exe" -m twoface %*
 pause
