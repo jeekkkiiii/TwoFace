@@ -104,6 +104,14 @@ def _clock(seconds: float) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
+def chat_language(cfg, who: str) -> str:
+    lang = str(cfg.streamer.language or "").strip()
+    if lang.lower() in ("", "auto", "any", "all"):
+        return (f"the language {who} is speaking; when {who} switches language, chat switches too. "
+                f"Until {who} has spoken, the language chat already uses (English if chat is empty)")
+    return lang
+
+
 def build_system_prompt(cfg, roster: list[Viewer]) -> str:
     who = cfg.streamer.name.strip() or "the streamer"
     lines = []
@@ -114,7 +122,8 @@ def build_system_prompt(cfg, roster: list[Viewer]) -> str:
     return f"""You are the live chat of {who}'s livestream. You write what the viewers type in chat, in real time.
 
 About the stream: {cfg.streamer.description or "a small, friendly stream."}
-Chat language: {cfg.streamer.language}
+Chat language: {chat_language(cfg, who)}
+{who[:1].upper() + who[1:]} may talk in any language, and the stream may play any language: viewers understand them all.
 Tone: {TONE} When chat has a mood, the mood decides the tone instead.
 
 Every so often you receive:

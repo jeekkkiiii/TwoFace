@@ -119,7 +119,9 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `viewers.count` / `viewers.seed` | How many viewers. Keep the same seed to get the same "regulars" every stream. |
 | `viewers.regulars` | Add your own named characters with their own personalities. |
 | `screen.source` | Point chat at one OBS source (like your Game Capture) instead of the whole scene. |
-| `voice.engine` | `whisper` (local, private), `browser` (Chrome/Edge speech recognition, nothing to download) or `off`. |
+| `streamer.language` | The language chat types in. `auto` (default): whatever language you're speaking, switching when you do. Or a name like `English` to always use that one. |
+| `voice.language` | The language you speak. `auto` (default): any language, worked out for each sentence, so you can switch mid-stream. Or a name or code (`Spanish`, `ja`) if you only speak one: a little more accurate. |
+| `voice.engine` | `whisper` (local, private, hears every language), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
 | `voice.pc_sound` | `true`: PC sound starts switched on. `false` (default): off until you switch it on in the control panel. |
 | `voice.pc_sound_device` | What PC sound listens to. Blank = whatever your PC plays through (your speakers or headphones). `start.bat --list-mics` shows the names. |
@@ -214,7 +216,8 @@ The control panel shows how many batches chat has written, and what they would h
 | The desktop icon does nothing | Wait a few seconds: the window opens once TwoFace has started. If it still doesn't, look in `twoface.log` in the TwoFace folder, or run `start.bat --console` to see what's wrong. |
 | The desktop icon stopped working after moving the folder | Double-click `start.bat` in the new place; it updates the icon. |
 | Port 8765 is already in use | Start with `--port 8790` and use that port in the URLs. |
-| Whisper is slow | Use `voice.whisper_model = "tiny.en"`, or `voice.device = "cuda"` with an NVIDIA GPU. |
+| Whisper is slow | Use `voice.whisper_model = "tiny"`, or `voice.device = "cuda"` with an NVIDIA GPU. If you only speak English, `voice.language = "English"` with `"tiny.en"` is fastest. |
+| Chat hears the wrong language | Short sentences are hard to tell apart: set `voice.language` to the language you speak, or use a bigger `voice.whisper_model` (`small`). |
 
 ## For the curious
 
