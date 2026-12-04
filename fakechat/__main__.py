@@ -1,4 +1,4 @@
-"""Start Fake Chat:  python -m fakechat   (add --demo to try it without Claude)."""
+"""Start Fake Chat:  python -m fakechat   (add --demo to try it without Claude, --app for its own window)."""
 
 from __future__ import annotations
 
@@ -10,32 +10,41 @@ if sys.version_info < (3, 11):
 import argparse
 import asyncio
 import logging
+import time
 
 from aiohttp import web
 
 from . import config as config_mod
+from . import desktop
 from .brain import ClaudeBrain, DemoBrain
 from .director import Director
 from .screen import make_grabber
-from .server import Hub, make_app
+from .server import Hub, PanelLog, make_app
 from .viewers import build_roster
+
+log = logging.getLogger("fakechat")
+WINDOW_GRACE = 4  # seconds after the window closes, in case it was only reloading
+
+
+class CantStart(Exception):
+    pass
 
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(prog="fakechat", description="An AI chat audience for your OBS stream.")
     p.add_argument("--config", help="path to a config file (default: config.toml next to this app)")
     p.add_argument("--demo", action="store_true", help="canned messages instead of Claude (free, for testing)")
+    p.add_argument("--app", action="store_true",
+                   help="open the control panel in its own window; closing it stops Fake Chat")
+    p.add_argument("--console", action="store_true", help="run in this terminal window (start.bat does the rest)")
+    p.add_argument("--make-shortcut", action="store_true", help="put a Fake Chat icon on the Windows desktop and exit")
     p.add_argument("--list-mics", action="store_true", help="list microphones and exit")
     p.add_argument("--port", type=int, help="override server.port")
     p.add_argument("--verbose", action="store_true", help="more logging")
     return p.parse_args(argv)
 
 
-async def amain(args) -> None:
-    cfg, cfg_path = config_mod.load(args.config)
-    if args.port:
-        cfg.server.port = args.port
-
+async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
     roster = build_roster(int(cfg.viewers.count), int(cfg.viewers.seed), cfg.viewers.regulars)
     connection = str(cfg.claude.connection).lower()
     if args.demo:
@@ -48,18 +57,12 @@ async def amain(args) -> None:
         brain = SubscriptionBrain(cfg, roster)
     grabber = make_grabber(cfg)
     hub = Hub()
+    loop = asyncio.get_running_loop()
+    panel_log = PanelLog(hub, loop)
+    logging.getLogger().addHandler(panel_log)
     director = Director(cfg, roster, brain, grabber, hub)
     director_ref = {"director": director}
     voice_ref: dict = {}
-
-    loop = asyncio.get_running_loop()
-    engine = str(cfg.voice.engine).lower()
-    if engine == "whisper":
-        from .voice import WhisperListener
-
-        listener = WhisperListener(cfg, loop, director.on_speech)
-        listener.start()
-        voice_ref["listener"] = listener
 
     app = make_app(cfg, hub, director_ref, voice_ref)
     runner = web.AppRunner(app, access_log=None)
@@ -68,9 +71,25 @@ async def amain(args) -> None:
     try:
         await web.TCPSite(runner, host, port).start()
     except OSError as e:
-        print(f"\nCouldn't start on port {port} ({e.strerror}). Is Fake Chat already running? "
-              f"Otherwise pick another port with --port.")
-        return
+        await runner.cleanup()
+        logging.getLogger().removeHandler(panel_log)
+        if args.app:
+            # Clicked twice? The first Fake Chat may still be starting: show its window instead.
+            for _ in range(20):
+                if desktop.already_running(cfg):
+                    desktop.open_window(desktop.panel_url(cfg) + "?app=1")
+                    return
+                await asyncio.sleep(0.5)
+        raise CantStart(f"Couldn't start on port {port} ({e.strerror}). Is Fake Chat already running? "
+                        f"Otherwise pick another port: set server.port in config.toml, or start with --port.")
+
+    engine = str(cfg.voice.engine).lower()
+    if engine == "whisper":
+        from .voice import WhisperListener
+
+        listener = WhisperListener(cfg, loop, director.on_speech)
+        listener.start()
+        voice_ref["listener"] = listener
 
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
     print(f"""
@@ -84,9 +103,9 @@ async def amain(args) -> None:
        http://{shown}:{port}/overlay
   2. Open the control panel in your browser:
        http://{shown}:{port}/panel
-
-  Press Ctrl+C to stop.
-""")
+""" + ("  Closing the Fake Chat window stops it.\n" if args.app else "  Press Ctrl+C to stop.\n"))
+    if args.app:
+        desktop.open_window(desktop.panel_url(cfg) + "?app=1")
 
     async def status_pump():
         # Mic level and status for the control panel.
@@ -103,20 +122,55 @@ async def amain(args) -> None:
             if hub.panels:
                 await director.push_status()
 
+    async def window_closed():
+        # Desktop app: Fake Chat stops when its window is closed (a reload just reconnects).
+        while True:
+            await asyncio.sleep(0.5)
+            closed_at = hub.window_closed_at
+            if closed_at and not hub.app_windows and time.time() - closed_at >= WINDOW_GRACE:
+                log.info("The Fake Chat window was closed, so Fake Chat is stopping.")
+                return
+
     tasks = [asyncio.create_task(director.run()), asyncio.create_task(status_pump()),
              asyncio.create_task(slow_status())]
+    closing = asyncio.create_task(window_closed()) if args.app else None
     try:
-        await asyncio.gather(*tasks)
+        done, _ = await asyncio.wait(tasks + ([closing] if closing else []), return_when=asyncio.FIRST_COMPLETED)
+        for t in done:
+            if t is not closing and t.exception():
+                raise t.exception()
     finally:
+        for t in tasks + ([closing] if closing else []):
+            t.cancel()
         if "listener" in voice_ref:
             voice_ref["listener"].stop()
         if hasattr(brain, "close"):
             brain.close()  # a Claude Code waiting for the next batch
+        logging.getLogger().removeHandler(panel_log)
         await runner.cleanup()
 
 
 def main(argv=None) -> None:
     args = parse_args(argv)
+    if args.make_shortcut:
+        print(desktop.make_shortcut())
+        return
+    # Started from the desktop icon there's no terminal window: messages go to fakechat.log and the panel,
+    # and problems are shown in a pop-up.
+    windowed = args.app and sys.stdout is None
+    try:
+        cfg, cfg_path = config_mod.load(args.config)
+    except Exception as e:
+        desktop.tell(f"There's a mistake in config.toml, so Fake Chat can't start:\n\n{e}", windowed or args.app)
+        return
+    if args.port:
+        cfg.server.port = args.port
+    if args.app and desktop.already_running(cfg):
+        desktop.open_window(desktop.panel_url(cfg) + "?app=1")  # already running: just show its window
+        return
+    if windowed:
+        desktop.write_to_log_file()
+
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     for noisy in ("httpx", "httpx2", "anthropic", "faster_whisper"):
@@ -132,9 +186,16 @@ def main(argv=None) -> None:
             print(f"Couldn't list microphones: {e}")
         return
     try:
-        asyncio.run(amain(args))
+        asyncio.run(amain(args, cfg, cfg_path, windowed))
     except KeyboardInterrupt:
         print("\nBye! Fake Chat stopped.")
+    except CantStart as e:
+        desktop.tell(str(e), windowed)
+    except Exception as e:
+        if not windowed:
+            raise
+        log.exception("Fake Chat stopped because of an error")
+        desktop.tell(f"Fake Chat stopped because of an error:\n\n{e}\n\nDetails are in {desktop.LOG_FILE}", True)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import time
+from collections import deque
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -21,6 +24,19 @@ class Hub:
     def __init__(self):
         self.overlays: set[web.WebSocketResponse] = set()
         self.panels: set[web.WebSocketResponse] = set()
+        self.log: deque[dict] = deque(maxlen=100)  # Fake Chat's recent messages, for the panel
+        # Control panels open as Fake Chat's own window (desktop app): connection -> window id.
+        self.app_windows: dict[web.WebSocketResponse, str] = {}
+        self.closing: set[str] = set()   # windows that said they're closing (not just reloading)
+        self.last_window = ""            # the last window to disconnect
+        self.window_closed_at: float | None = None  # when the last window was closed
+
+    def window_gone(self, win: str) -> None:
+        """Fake Chat stops shortly after its last window is closed. Both the window's goodbye and its
+        connection closing are needed, in either order: a reload says goodbye but reconnects at once,
+        and a window put to sleep disconnects without saying goodbye."""
+        if not self.app_windows and win == self.last_window and win in self.closing and self.window_closed_at is None:
+            self.window_closed_at = time.time()
 
     async def _send(self, targets, event: dict) -> None:
         data = json.dumps(event)
@@ -73,6 +89,10 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
         d = director_ref["director"]
         group = hub.panels if role == "panel" else hub.overlays
         group.add(ws)
+        win = request.query.get("win", "")[:64] if role == "panel" and request.query.get("app") == "1" else ""
+        if win:
+            hub.app_windows[ws] = win
+            hub.window_closed_at = None
         # Replay recent chat so a refreshed browser source doesn't come back empty.
         for event in list(d.history)[-30:]:
             await ws.send_str(json.dumps({**event, "replay": True}))
@@ -84,6 +104,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
                 "transcript": [{"t": t, "text": x} for t, x in d.transcript],
                 "port": int(cfg.server.port),
                 "moods": {name: about for name, (about, _, _) in MOODS.items()},
+                "log": list(hub.log),
             }))
             await ws.send_str(json.dumps(d.status()))
         try:
@@ -94,10 +115,25 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
                     cmd = json.loads(msg.data)
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(cmd, dict):
+                    continue
                 await handle_command(cmd)
         finally:
             group.discard(ws)
+            if win:
+                hub.app_windows.pop(ws, None)
+                if not hub.app_windows:
+                    hub.last_window = win
+                hub.window_gone(win)
         return ws
+
+    async def closing(request: web.Request):
+        # Sent by the app window as it closes (navigator.sendBeacon still gets through then).
+        win = request.query.get("win", "")[:64]
+        if win:
+            hub.closing.add(win)
+            hub.window_gone(win)
+        return web.Response(status=204)
 
     async def handle_command(cmd: dict) -> None:
         d = director_ref["director"]
@@ -116,6 +152,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
             d.speed = cmd["value"]
         elif kind == "mood" and isinstance(cmd.get("value"), (list, str)):
             d.set_moods(parse_moods(cmd["value"]))
+        elif kind == "glaze" and isinstance(cmd.get("value"), bool):
+            d.set_glaze(cmd["value"])
         await d.push_status()
 
     app.router.add_get("/", root)
@@ -123,5 +161,29 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
     app.router.add_get("/panel", panel)
     app.router.add_get("/api/last-shot.jpg", last_shot)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_post("/api/closing", closing)
     app.router.add_static("/static", STATIC)
     return app
+
+
+class PanelLog(logging.Handler):
+    """Fake Chat's messages (what the terminal window shows) go to the control panel too."""
+
+    def __init__(self, hub: Hub, loop: asyncio.AbstractEventLoop):
+        super().__init__(logging.INFO)
+        self.hub, self.loop = hub, loop
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            entry = {"type": "log", "t": record.created, "level": record.levelname.lower(), "text": record.getMessage()}
+        except Exception:
+            return
+        self.hub.log.append(entry)
+        try:
+            self.loop.call_soon_threadsafe(self._push, entry)  # messages also come from the mic's thread
+        except RuntimeError:  # shutting down
+            pass
+
+    def _push(self, entry: dict) -> None:
+        if self.hub.panels:
+            asyncio.ensure_future(self.hub.to_panels(entry))

@@ -27,7 +27,7 @@ PERSONALITIES = [
     "curious newcomer: just found the stream, asks simple questions",
     "lore nerd: knows trivia and details about the game or topic",
     "friendly roaster: teases the streamer when they mess up, never mean",
-    "wholesome supporter: encouraging, compliments the streamer and other chatters",
+    "wholesome supporter: encouraging and kind to everyone in chat",
     "emoji enthusiast: reacts mostly with emoji combos",
     "question asker: asks the streamer about themselves, their setup, their opinions",
     "storyteller: relates what happens on stream to their own life",

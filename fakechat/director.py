@@ -42,6 +42,7 @@ class Director:
         self.paused = False
         self.speed = str(cfg.chat.speed).lower() if str(cfg.chat.speed).lower() in SPEEDS else "normal"
         self.moods = parse_moods(cfg.chat.mood) or OLD_TONES.get(str(cfg.chat.tone).lower(), [])
+        self.glaze = bool(getattr(cfg.chat, "glaze", False))
 
         self.chat_log: deque[tuple[str, str]] = deque(maxlen=30)  # what's been shown
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
@@ -89,6 +90,17 @@ class Director:
         if moods == self.moods:
             return
         self.moods = moods
+        self._restyle()
+
+    def set_glaze(self, on: bool) -> None:
+        """Glazing on: chat showers the streamer with praise. Off: no flattery."""
+        if on == self.glaze:
+            return
+        self.glaze = on
+        self._restyle()
+
+    def _restyle(self) -> None:
+        # Older messages in the old style aren't shown; a new batch follows once you stop clicking.
         self._drop_leftovers = True
         self._hold_until = time.time() + 2.5
         self.trigger_now()
@@ -194,6 +206,7 @@ class Director:
             count=batch_size(self.speed, bool(speech), float(self.cfg.chat.ambient_interval)),
             spread=spread,
             moods=list(self.moods),
+            glaze=self.glaze,
         )
         self._begin(trigger, spread, ctx.count)
         if getattr(self.brain, "streams", False):
@@ -323,6 +336,7 @@ class Director:
             "paused": self.paused,
             "speed": self.speed,
             "moods": self.moods,
+            "glaze": self.glaze,
             "uptime": time.time() - self.started,
             "calls": u.calls,
             "errors": u.errors,

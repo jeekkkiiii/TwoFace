@@ -4,3 +4,6 @@ config.toml
 .venv/
 __pycache__/
 *.pyc
+
+# What Fake Chat writes when it runs from the desktop icon
+fakechat.log

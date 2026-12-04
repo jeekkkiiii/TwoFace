@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import anthropic
 
-from .moods import MOODS, mood_text
+from .moods import FLATTERY, GLAZE_ANSWERS, GLAZE_LINES, MOODS, glaze_text, mood_text
 from .viewers import Viewer
 
 log = logging.getLogger("fakechat.brain")
@@ -59,6 +59,7 @@ class Context:
     count: tuple[int, int]
     spread: float = 0.0  # seconds the messages will be spread over (ambient batches)
     moods: list[str] = field(default_factory=list)  # chat's mood right now; empty = the usual tone
+    glaze: bool = False  # True: chat showers the streamer with praise. False: no flattery
 
 
 @dataclass
@@ -173,11 +174,13 @@ def build_user_text(cfg, ctx: Context) -> str:
         parts.append(f'{who} just said: "{said}"')
         if ctx.moods:
             parts.append(mood_text(ctx.moods))
+        parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
         parts.append(f"Write {lo} to {hi} new messages. Most of them react to what {who} just said.")
     else:
         parts.append(f"{who} hasn't said anything new.")
         if ctx.moods:
             parts.append(mood_text(ctx.moods))
+        parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
         ask = f"Write {lo} to {hi} new messages."
         if ctx.spread >= 20:
             ask += (f" They'll appear one by one over the next {int(ctx.spread)} seconds,"
@@ -437,9 +440,13 @@ class DemoBrain:
         messages, used = [], set()
         for v in speakers:
             options = pool
-            if moods and random.random() < 0.7:  # most of chat follows the mood, a few stay themselves
+            if ctx.glaze and random.random() < 0.5:  # glazing on: half of chat hypes the streamer up
+                options = GLAZE_ANSWERS if asked else GLAZE_LINES
+            elif moods and random.random() < 0.7:  # most of chat follows the mood, a few stay themselves
                 lines, answers = MOODS[random.choice(moods)][1:]
                 options = answers if asked else lines
+            if not ctx.glaze:
+                options = [x for x in options if x not in FLATTERY] or options
             fresh = [x for x in options if x not in used] or options
             text = random.choice(fresh)
             used.add(text)

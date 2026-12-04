@@ -69,10 +69,12 @@ password = "the password from OBS"
 
 ### 4. Start Fake Chat
 
-- **Windows:** double-click `start.bat`.
-- **Mac/Linux:** run `./start.sh` in a terminal.
+- **Windows:** double-click `start.bat`. It puts a **Fake Chat** icon on your desktop and opens the control panel in its own window. From then on, start Fake Chat from the desktop icon.
+- **Mac/Linux:** run `./start.sh` in a terminal (or `./start.sh --app` for the control panel in its own window).
 
 The first launch takes a few minutes. It installs what it needs and downloads the speech-to-text model (about 150 MB). After that it starts in seconds.
+
+On Windows, Fake Chat runs as one window: **closing the window stops Fake Chat** (and the chat in OBS), so minimise it while you stream. Prefer the old terminal window? Run `start.bat --console`.
 
 ### 5. Add the chat to OBS
 
@@ -83,15 +85,17 @@ In OBS: **Sources → + → Browser**, then:
 
 Drag it where you want it. Done!
 
-### 6. Open the control panel
+### 6. The control panel
 
-Go to **http://localhost:8765/panel** in your browser. Here you can:
+On Windows it opens by itself as the Fake Chat window. You can also open **http://localhost:8765/panel** in any browser. Here you can:
 
 - check that chat can see your screen (it shows the last screenshot) and hear you (mic level meter and "what chat heard you say"),
 - pause chat, make it talk now, clear it, or switch between quiet, normal and busy,
 - change chat's mood: cheerful, hype, troll, prank, roast and more, or a mix of several,
+- turn glazing on or off: on, chat showers you with compliments; off (the default), no flattery, just reactions,
 - type a line to chat instead of saying it (good for testing),
-- watch a running estimate of the cost, and how quickly chat answers (seconds until the first message goes up, and until the whole batch is written).
+- watch a running estimate of the cost, and how quickly chat answers (seconds until the first message goes up, and until the whole batch is written),
+- read Fake Chat's messages, like which Claude account it's using or why it stopped.
 
 ## Try it free first
 
@@ -106,6 +110,7 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `streamer.name` | What chat calls you. |
 | `streamer.description` | A sentence or two about your stream, so chat sounds like they know you. |
 | `chat.mood` | Chat's mood: `cheerful`, `hype`, `wholesome`, `empathetic`, `chill`, `troll`, `prank`, `stupid`, `roast` or `brainrot`. Pick several for a mix, or leave it empty for normal chat. Change it live in the control panel. |
+| `chat.glaze` | `true`: chat showers you with praise. `false` (default): no flattery, just reactions. Also a button in the control panel. |
 | `chat.speed` | `quiet`, `normal` or `busy`. |
 | `viewers.count` / `viewers.seed` | How many viewers. Keep the same seed to get the same "regulars" every stream. |
 | `viewers.regulars` | Add your own named characters with their own personalities. |
@@ -191,6 +196,8 @@ The control panel shows how many batches chat has written, and what they would h
 | Chat doesn't hear me | Check the level meter in the panel while you talk. Pick the right mic with `voice.mic`, or raise `voice.sensitivity` (try `1.5`–`2`). |
 | Chat reacts to my keyboard or game sound | Lower `voice.sensitivity` (try `0.7`) and use headphones. |
 | The overlay is blank in OBS | Is Fake Chat still running? Right-click the Browser Source → Refresh. |
+| The desktop icon does nothing | Wait a few seconds: the window opens once Fake Chat has started. If it still doesn't, look in `fakechat.log` in the Fake Chat folder, or run `start.bat --console` to see what's wrong. |
+| The desktop icon stopped working after moving the folder | Double-click `start.bat` in the new place; it updates the icon. |
 | Port 8765 is already in use | Start with `--port 8790` and use that port in the URLs. |
 | Whisper is slow | Use `voice.whisper_model = "tiny.en"`, or `voice.device = "cuda"` with an NVIDIA GPU. |
 
@@ -199,9 +206,10 @@ The control panel shows how many batches chat has written, and what they would h
 ```
 fakechat/
   __main__.py    starts everything
+  desktop.py     the desktop app: its own window, the desktop icon, no terminal
   director.py    decides when chat talks and spaces messages out like real typing
   brain.py       the Claude prompt, the API connection, and the demo-mode lines
-  moods.py       chat moods: what Claude is told, and the free lines for each
+  moods.py       chat moods and glazing: what Claude is told, and the free lines for each
   subscription.py  the subscription connection (runs Claude Code)
   viewers.py     generates the viewers (names, colours, badges, personalities)
   screen.py      screenshots from OBS or a monitor

@@ -18,7 +18,7 @@ MOODS: dict[str, tuple[str, list[str], list[str]]] = {
         ["DO ITTT", "YESSS", "SEND IT", "FIRST ONE LETS GO", "ALL IN 🔥"],
     ),
     "wholesome": (
-        "warm and kind: compliments the streamer and each other, encouraging, no teasing at all",
+        "warm and kind: encouraging, nice to the streamer and each other, no teasing at all",
         ["you're so nice to chat 🥹", "glad you're here today", "this community is the best", "proud of you fr",
          "you always make my day better", "love how kind you are with everyone", "sending good vibes 💛",
          "welcome in to everyone new!", "you deserve more viewers honestly", "this is so wholesome",
@@ -115,3 +115,35 @@ def mood_text(moods: list[str]) -> str:
     lines = "\n".join(f"- {m}: {MOODS[m][0]}" for m in moods)
     return ("Chat's mood right now is a mix:\n" + lines + "\nSpread these moods across the viewers: each one leans "
             "into the mood that fits their personality, so chat is a mix of reactions. These moods replace the usual tone.")
+
+
+# ---- Glazing: how much chat flatters the streamer. Off by default; a button in the control panel. ----
+
+# Free lines (demo mode, or while stopped) when glazing is on.
+GLAZE_LINES = [
+    "best streamer on the platform fr", "how are you this good??", "GOATED streamer 🐐", "the skill is unreal",
+    "you make it look so easy", "carrying the whole stream", "literally my favourite streamer", "cracked 🔥",
+    "certified legend", "every play is genius", "we don't deserve you 😭", "nobody does it like you",
+]
+GLAZE_ANSWERS = ["whatever you pick will be genius", "you can't lose, you're too good", "you always pick right 🐐",
+                 "either, you'll carry anyway", "trust yourself, you're the goat"]
+# Free lines that flatter the streamer: left out while glazing is off.
+FLATTERY = {
+    "you got this", "better now that you're live", "you're doing amazing!!", "best stream ever honestly",
+    "this is the content i'm here for 💛", "you got this!! 🎉", "GOATED", "you're so nice to chat 🥹", "proud of you fr",
+    "you always make my day better", "love how kind you are with everyone", "you deserve more viewers honestly",
+    "you're doing better than you think", "proud of you for pushing through", "whatever you pick will be great 😊",
+    "trust yourself!", "you can't go wrong", "go with your gut, you know best",
+}
+
+
+def glaze_text(on: bool, who: str, mood: bool = False) -> str:
+    """What Claude is told about flattering the streamer. Sent with every batch, so the button works at once."""
+    if on:
+        return (f"Glazing is on: chat glazes {who} hard. Lots of over-the-top praise and compliments: every play is "
+                'genius, "best streamer ever", "so talented", "goated", "carrying". Most viewers join in, in their own voice.')
+    return (f"Glazing is off: viewers don't flatter {who}. No compliments about their skill, looks, voice or "
+            "personality, no \"you're so good\", \"best streamer\", \"goated\" or \"legend\", no thanking them for "
+            "streaming. A good play gets a quick \"nice\" or \"W\" at most; mistakes get teased or ignored. Chat talks "
+            f"about what's happening and with each other, not about how great {who} is."
+            + (" This beats the mood." if mood else ""))

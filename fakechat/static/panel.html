@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fake Chat control panel</title>
+<link rel="icon" href="/static/icon.png">
 <style>
   :root {
     --bg: #0f1015;
@@ -26,6 +27,7 @@
   }
   header h1 { font-size: 16px; margin: 0; font-weight: 700; }
   #conn { font-size: 12px; color: var(--dim); }
+  #app-hint { margin-left: auto; font-size: 12px; color: var(--dim); }
   main {
     display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 16px;
     padding: 16px 20px; max-width: 1280px;
@@ -74,12 +76,15 @@
   .warnbox { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; line-height: 1.45;
              background: rgba(242, 179, 61, .12); border: 1px solid rgba(242, 179, 61, .45); color: #f6d58f; }
   #s-brain.stopped { color: #f6d58f; }
+  #log { height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+  #log .warning .m { color: #f6d58f; } #log .error .m, #log .critical .m { color: #ff9b9b; }
 </style>
 </head>
 <body>
 <header>
   <h1>Fake Chat</h1>
   <span id="conn">connecting...</span>
+  <span id="app-hint" hidden>Closing this window stops Fake Chat. Minimise it to keep chat going.</span>
 </header>
 <main>
   <div class="col">
@@ -115,6 +120,13 @@
         <div class="chips" id="moods"><button data-v="" class="sel">Normal</button></div>
       </div>
       <p class="hint">Pick one or more. With several, chat is a mix: each viewer leans into the mood that suits them. Chat switches a few seconds after your last click.</p>
+      <div class="row" style="margin-top:12px">
+        <span style="color:var(--dim)">Glazing</span>
+        <div class="seg" id="glaze">
+          <button data-v="off">Off</button><button data-v="on">On</button>
+        </div>
+      </div>
+      <p class="hint">On: chat hypes you up and showers you with compliments. Off: no flattery, just reactions.</p>
       <div class="row" style="margin-top:12px">
         <input type="text" id="say" placeholder="Type something to say to chat, then Enter">
       </div>
@@ -166,6 +178,10 @@
       <h2>What chat thinks is happening</h2>
       <ul id="notes"><li class="empty">Nothing yet.</li></ul>
     </section>
+    <section>
+      <h2>Messages from Fake Chat</h2>
+      <div id="log"><span class="empty">Nothing yet.</span></div>
+    </section>
   </div>
 </main>
 
@@ -173,6 +189,10 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   let ws = null, paused = false, voiceEngine = "off", language = "English", moods = [];
+  // Opened as Fake Chat's own window (the desktop app): closing it stops Fake Chat.
+  const appWindow = new URLSearchParams(location.search).get("app") === "1";
+  const win = Math.random().toString(36).slice(2) + Date.now().toString(36);  // this window, for Fake Chat
+  if (appWindow) { document.title = "Fake Chat"; $("app-hint").hidden = false; }
   const overlayUrl = location.origin + "/overlay";
   $("url").textContent = overlayUrl;
   $("copy").onclick = () => navigator.clipboard.writeText(overlayUrl).then(() => { $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy", 1500); });
@@ -210,6 +230,7 @@
     $("pause").textContent = paused ? "Resume chat" : "Pause chat";
     $("pause").className = paused ? "on" : "primary";
     for (const b of $("speed").children) b.classList.toggle("sel", b.dataset.v === s.speed);
+    for (const b of $("glaze").children) b.classList.toggle("sel", (b.dataset.v === "on") === !!s.glaze);
     moods = s.moods || [];
     for (const b of $("moods").children) b.classList.toggle("sel", b.dataset.v ? moods.includes(b.dataset.v) : !moods.length);
     $("mood-now").textContent = moods.length ? "· " + moods.join(" + ") : "";
@@ -233,10 +254,20 @@
     if (s.has_shot) { $("shot").style.display = "block"; $("shot").src = "/api/last-shot.jpg?" + Date.now(); }
   }
 
+  function logLine(ev) {
+    const line = [span("t", time(ev.t)), span("m", ev.text)];
+    appendLine($("log"), line, 100);
+    $("log").lastElementChild.classList.add(ev.level);
+  }
+
   function connect() {
-    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=panel");
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=panel" + (appWindow ? "&app=1&win=" + win : ""));
     ws.onopen = () => { $("conn").textContent = "connected"; $("chat").replaceChildren(); };
-    ws.onclose = () => { $("conn").textContent = "disconnected: is Fake Chat still running?"; setTimeout(connect, 1500); };
+    ws.onclose = () => {
+      $("conn").textContent = appWindow ? "Fake Chat has stopped. Start it again from the Fake Chat icon on your desktop."
+                                        : "disconnected: is Fake Chat still running?";
+      setTimeout(connect, 1500);
+    };
     ws.onmessage = (e) => {
       const ev = JSON.parse(e.data);
       if (ev.type === "chat") {
@@ -245,6 +276,8 @@
         $("chat").replaceChildren();
       } else if (ev.type === "status") {
         onStatus(ev);
+      } else if (ev.type === "log") {
+        logLine(ev);
       } else if (ev.type === "transcript") {
         appendLine($("heard"), [span("t", time(ev.t)), span("", ev.text)], 100);
       } else if (ev.type === "mic") {
@@ -262,6 +295,9 @@
           b.classList.toggle("sel", moods.includes(name));
           box.appendChild(b);
         }
+        $("log").replaceChildren();
+        if (!(ev.log || []).length) $("log").appendChild(span("empty", "Nothing yet."));
+        for (const l of ev.log || []) logLine(l);
         $("heard").replaceChildren();
         if (!ev.transcript.length) $("heard").appendChild(span("empty", "Nothing yet. Talk, or type a line on the left."));
         for (const t of ev.transcript) appendLine($("heard"), [span("t", time(t.t)), span("", t.text)], 100);
@@ -272,11 +308,14 @@
     };
   }
   connect();
+  // Tell Fake Chat this window is closing (a reload reconnects straight away, so it keeps running).
+  addEventListener("pagehide", () => { if (appWindow) navigator.sendBeacon("/api/closing?win=" + win); });
 
   $("pause").onclick = () => send({ type: paused ? "resume" : "pause" });
   $("trigger").onclick = () => send({ type: "trigger" });
   $("clear").onclick = () => send({ type: "clear" });
   for (const b of $("speed").children) b.onclick = () => send({ type: "speed", value: b.dataset.v });
+  for (const b of $("glaze").children) b.onclick = () => send({ type: "glaze", value: b.dataset.v === "on" });
   $("moods").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const v = b.dataset.v;

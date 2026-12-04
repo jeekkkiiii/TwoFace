@@ -19,6 +19,7 @@ DEFAULTS: dict[str, Any] = {
     "chat": {
         "speed": "normal",
         "mood": [],
+        "glaze": False,  # True: chat showers you with praise. Also a button in the control panel
         "tone": "",  # before moods existed: "wholesome", "playful" or "roast"
         "ambient_interval": 45,
         "react_to_voice": True,
