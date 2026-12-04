@@ -10,6 +10,17 @@ import re
 import time
 from collections import deque
 
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9']+", text.lower()))
+
+
+def same_words(a: str, b: str) -> bool:
+    """Mostly the same words: one of the two is (nearly) contained in the other."""
+    wa, wb = _words(a), _words(b)
+    small = min(len(wa), len(wb))
+    return small >= 3 and len(wa & wb) >= 0.6 * small
+
 from .brain import SPEEDS, Batch, Context, DemoBrain, batch_size
 from .moods import OLD_TONES, parse_moods
 from .screen import Grabber, Shot, _fingerprint, looks_same, shrink
@@ -25,6 +36,9 @@ TO_CHAT = re.compile(
 SCREEN_WORDS = re.compile(
     r"\b(look|looking|see|watch|check|screen|show|showing|this one|that one|over here|over there|right here)\b"
     r"|what'?s (that|this)|what is (that|this)", re.I)
+HEAR_GAP = 1.5  # PC sound: chat reacts within talk_gap x this (talking to chat is answered sooner)
+HEARD_KEEP = 6  # most PC sound lines sent with one batch (the newest)
+SAME_WINDOW = 20.0  # seconds: the same words from the mic and PC sound this close together are one thing heard twice
 KEEP_LEFTOVERS = 3  # unshown messages from an older batch that still get shown after a newer one
 BURST = 2  # a "just watching" batch shows its first few reactions straight away, then spreads out the rest
 
@@ -46,7 +60,7 @@ class Director:
 
         self.chat_log: deque[tuple[str, str]] = deque(maxlen=30)  # what's been shown
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
-        self.transcript: deque[tuple[float, str]] = deque(maxlen=50)
+        self.transcript: deque[tuple[float, str, str]] = deque(maxlen=50)  # (time, text, "you" or "pc")
         self.notes: deque[tuple[float, str]] = deque(maxlen=10)
         self.last_shot: Shot | None = None
         self._last_sent_print = None  # fingerprint, scene and time of the last picture Claude saw
@@ -54,6 +68,7 @@ class Director:
         self._last_sent_at = 0.0
 
         self._speech: list[str] = []
+        self._heard: list[str] = []  # PC sound (game, videos, voice chat) since the last batch
         self._to_chat = False  # the waiting speech was said to chat, so answer soon
         self._force = True  # "Chat now" button, and the hello at launch
         self._idle = 0  # ambient batches in a row with a still screen and no talking
@@ -69,18 +84,41 @@ class Director:
 
     # ---- inputs -------------------------------------------------------------------------
 
+    def _heard_twice(self, text: str, source: str) -> bool:
+        """Already heard from the other side: speakers picked up by your mic, or your mic played through the PC."""
+        now = time.time()
+        return any(now - t < SAME_WINDOW and src != source and same_words(text, x)
+                   for t, x, src in reversed(self.transcript))
+
     async def on_speech(self, text: str) -> None:
         text = text.strip()
         if not text:
             return
-        self.transcript.append((time.time(), text))
-        await self.hub.to_panels({"type": "transcript", "text": text, "t": time.time()})
+        if self._heard_twice(text, "you"):
+            log.debug("Skipped, already heard from PC sound: %s", text)
+            return
+        self.transcript.append((time.time(), text, "you"))
+        await self.hub.to_panels({"type": "transcript", "text": text, "t": time.time(), "source": "you"})
         self._speech.append(text)
         del self._speech[:-10]  # while paused, keep only the latest lines
         if TO_CHAT.search(text):
             self._to_chat = True
         if self.cfg.chat.react_to_voice:
             self._wake.set()
+
+    async def on_pc_sound(self, text: str) -> None:
+        """Something said in the game, a video or voice chat. Chat reacts to it soon, but not instantly."""
+        text = text.strip()
+        if not text or self._heard_twice(text, "pc"):
+            return
+        self.transcript.append((time.time(), text, "pc"))
+        await self.hub.to_panels({"type": "transcript", "text": text, "t": time.time(), "source": "pc"})
+        self._heard.append(text)
+        if self.cfg.chat.react_to_voice:
+            self._wake.set()
+
+    def forget_pc_sound(self) -> None:
+        self._heard.clear()
 
     def trigger_now(self) -> None:
         self._force = True
@@ -132,6 +170,8 @@ class Director:
             return max(min_gap - since, self._hold_until - time.time())
         elif self._speech and self.cfg.chat.react_to_voice:
             due = min_gap if self._to_chat else max(min_gap, float(self.cfg.chat.talk_gap))
+        elif self._heard and self.cfg.chat.react_to_voice:
+            due = min(self._interval(), max(min_gap, float(self.cfg.chat.talk_gap)) * HEAR_GAP)
         else:
             due = self._interval()
         return due - since
@@ -142,6 +182,7 @@ class Director:
         while True:
             if self.paused:
                 self._speech.clear()
+                self._heard.clear()
                 self._to_chat = self._force = False
                 self._wake.clear()
                 try:
@@ -183,6 +224,7 @@ class Director:
 
     async def _one_batch(self) -> None:
         speech, self._speech = self._speech, []
+        heard, self._heard = self._heard[-HEARD_KEEP:], []
         self._to_chat = self._force = False
         trigger = "voice" if speech else "ambient"
 
@@ -198,7 +240,7 @@ class Director:
             # Just watching: a smaller picture is plenty to react to what's on screen.
             image = shrink(image, int(self.cfg.screen.ambient_max_size))
         # A still screen with nobody talking: slow down, like real chat on a BRB screen.
-        self._idle = self._idle + 1 if (skipped == "unchanged" and not speech) else 0
+        self._idle = self._idle + 1 if (skipped == "unchanged" and not speech and not heard) else 0
         spread = 0.0 if speech else self._interval() * 0.9
 
         ctx = Context(
@@ -208,6 +250,7 @@ class Director:
             image=image,
             image_skipped=skipped,
             speech=speech,
+            heard=heard,
             recent_chat=list(self.chat_log)[-10:],
             notes=[(t - self.started, n) for t, n in self.notes],
             # Sized for the normal gap, so a slowed-down idle chat is also a quieter one.

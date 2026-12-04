@@ -60,6 +60,7 @@ class Context:
     spread: float = 0.0  # seconds the messages will be spread over (ambient batches)
     moods: list[str] = field(default_factory=list)  # chat's mood right now; empty = the usual tone
     glaze: bool = False  # True: chat showers the streamer with praise. False: no flattery
+    heard: list[str] = field(default_factory=list)  # said in the game, a video or voice chat (PC sound)
 
 
 @dataclass
@@ -171,6 +172,10 @@ def build_user_text(cfg, ctx: Context) -> str:
     else:
         parts.append("Chat is empty so far.")
     lo, hi = ctx.count
+    if ctx.heard:
+        heard = " / ".join(ctx.heard)
+        parts.append(f"Heard through {who}'s speakers (the game, a video or friends in voice chat, "
+                     f'not {who}): "{heard}"')
     if ctx.speech:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
         parts.append(f"{who} just said:\n<speech>{said}</speech>")
@@ -184,9 +189,12 @@ def build_user_text(cfg, ctx: Context) -> str:
             parts.append(mood_text(ctx.moods))
         parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
         ask = f"Write {lo} to {hi} new messages."
+        if ctx.heard:
+            ask += " Some of them react to what was just heard."
         if ctx.spread >= 20:
+            now = "on screen and what was just heard" if ctx.heard else "on screen right now"
             ask += (f" They'll appear one by one over the next {int(ctx.spread)} seconds,"
-                    " so put reactions to what's on screen right now first.")
+                    f" so put reactions to what's {now} first.")
         parts.append(ask)
     return "\n\n".join(parts)
 
@@ -430,6 +438,9 @@ class DemoBrain:
               "go for it", "left", "right", "the first one", "trust your gut"]
     HOW = ["good wbu", "doing great!", "tired but here", "vibing", "better now that you're live", "surviving lol"]
     HEARD = ["true", "lmao", "real", "fr fr", "haha", "agreed", "say it louder", "valid", "😂", "facts"]
+    PC_SOUND = ["who's talking?", "lmao what did they say", "wait what did he just say", "the voice acting 😭",
+                "LOL", "bro said what", "ok that line was funny", "say that again??", "nah that's crazy 😂",
+                "the dialogue in this is so good"]
 
     def __init__(self, cfg, roster: list[Viewer], reason: str = ""):
         self.cfg = cfg
@@ -452,6 +463,8 @@ class DemoBrain:
                 pool = self.GREET
             else:
                 pool = self.HEARD + self.AMBIENT[:8]
+        elif ctx.heard:
+            pool = self.PC_SOUND + self.AMBIENT[:6]
         elif not ctx.recent_chat:
             pool = self.GREET
         speakers = random.sample(self.roster, k=min(n, len(self.roster)))

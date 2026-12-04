@@ -17,8 +17,21 @@ if not exist ".venv\Scripts\python.exe" (
         pause
         exit /b 1
     )
+)
+
+REM Install what TwoFace needs: the first time, and again whenever an update needs something new.
+fc /b requirements.txt ".venv\requirements.txt" >nul 2>nul
+if errorlevel 1 (
+    echo Installing what TwoFace needs. This takes a few minutes...
     ".venv\Scripts\python.exe" -m pip install --upgrade pip
     ".venv\Scripts\python.exe" -m pip install -r requirements.txt
+    if errorlevel 1 (
+        echo.
+        echo Installing failed: see the messages above. Check your internet connection and run this again.
+        pause
+        exit /b 1
+    )
+    copy /y requirements.txt ".venv\requirements.txt" >nul
 )
 
 if "%~1"=="" (

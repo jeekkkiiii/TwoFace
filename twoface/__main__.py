@@ -90,6 +90,12 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
         listener = WhisperListener(cfg, loop, director.on_speech)
         listener.start()
         voice_ref["listener"] = listener
+    from .voice import PcSoundListener
+
+    pc_sound = PcSoundListener(cfg, loop, director.on_pc_sound)  # switched on from the control panel
+    voice_ref["pc"] = pc_sound
+    if cfg.voice.pc_sound:
+        pc_sound.set_enabled(True)
 
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
     token = access_token(cfg)
@@ -100,6 +106,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
   Viewers    : {len(roster)}
   Screen     : {cfg.screen.mode}
   Voice      : {engine}
+  PC sound   : {"on" if cfg.voice.pc_sound else "off (switch it on in the control panel)"}
 
   1. In OBS add a Browser Source with this URL (width 420, height 800):
        http://{shown}:{port}/overlay
@@ -110,13 +117,16 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
         desktop.open_window(desktop.panel_url(cfg) + "?app=1" + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))
 
     async def status_pump():
-        # Mic level and status for the control panel.
+        # Mic and PC sound levels and status for the control panel.
         while True:
             await asyncio.sleep(0.25)
+            if not hub.panels:
+                continue
             lst = voice_ref.get("listener")
-            if lst is not None and hub.panels:
+            if lst is not None:
                 await hub.to_panels({"type": "mic", "level": round(lst.level, 3),
                                      "speaking": lst.speaking, "status": lst.status})
+            await hub.to_panels(pc_sound.panel_event())
 
     async def slow_status():
         while True:
@@ -146,6 +156,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
             t.cancel()
         if "listener" in voice_ref:
             voice_ref["listener"].stop()
+        pc_sound.stop()
         if hasattr(brain, "close"):
             brain.close()  # a Claude Code waiting for the next batch
         logging.getLogger().removeHandler(panel_log)
@@ -186,6 +197,12 @@ def main(argv=None) -> None:
             print(list_mics())
         except (ImportError, OSError) as e:
             print(f"Couldn't list microphones: {e}")
+        try:
+            from .voice import list_pc_sound
+
+            print("\n" + list_pc_sound())
+        except Exception as e:
+            print(f"\nCouldn't list PC sound devices: {e}")
         return
     try:
         asyncio.run(amain(args, cfg, cfg_path, windowed))
