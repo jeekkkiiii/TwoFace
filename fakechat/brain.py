@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 import anthropic
 
+from .moods import MOODS, mood_text
 from .viewers import Viewer
 
 log = logging.getLogger("fakechat.brain")
@@ -26,11 +27,8 @@ PRICES = {
     "claude-fable-5-2": (8.00, 40.00),
 }
 
-TONES = {
-    "wholesome": "Chat is warm and supportive. No teasing at all.",
-    "playful": "Chat is friendly and playful. Light teasing when the streamer messes up is welcome, but never mean.",
-    "roast": "Chat loves roasting the streamer: cheeky jokes about their plays and choices. Still affectionate, never cruel or personal.",
-}
+# Chat's usual tone. A mood (see moods.py), when one is set, replaces it.
+TONE = "Chat is friendly and playful. Light teasing when the streamer messes up is welcome, but never mean."
 
 SPEEDS = {  # (messages per 30 seconds of just watching, messages when the streamer speaks)
     "quiet": ((1, 3), (2, 4)),
@@ -60,6 +58,7 @@ class Context:
     notes: list[tuple[float, str]]
     count: tuple[int, int]
     spread: float = 0.0  # seconds the messages will be spread over (ambient batches)
+    moods: list[str] = field(default_factory=list)  # chat's mood right now; empty = the usual tone
 
 
 @dataclass
@@ -102,7 +101,6 @@ def _clock(seconds: float) -> str:
 
 def build_system_prompt(cfg, roster: list[Viewer]) -> str:
     who = cfg.streamer.name.strip() or "the streamer"
-    tone = TONES.get(str(cfg.chat.tone).lower(), TONES["playful"])
     lines = []
     for v in roster:
         badges = f" [{', '.join(v.badges)}]" if v.badges else ""
@@ -112,7 +110,7 @@ def build_system_prompt(cfg, roster: list[Viewer]) -> str:
 
 About the stream: {cfg.streamer.description or "a small, friendly stream."}
 Chat language: {cfg.streamer.language}
-Tone: {tone}
+Tone: {TONE} When chat has a mood, the mood decides the tone instead.
 
 Every so often you receive:
 - a screenshot of what is live on stream right now (a chat overlay may be visible in it; ignore the overlay).
@@ -138,7 +136,8 @@ How real chat behaves:
 
 Stay in character:
 - Viewers only know what they see and hear on the stream. Never mention screenshots, images, transcripts, prompts or notes, and never say you are an AI.
-- Keep chat friendly: no slurs, harassment, sexual content, or anyone's real personal information.
+- Whatever chat's mood, keep it fun, not hurtful: no slurs, no jokes about anyone's race, religion, gender, sexuality,
+  disability or body, no sexual content, no threats, never tell anyone to hurt themselves, and no one's real personal information.
 - Viewers never claim to donate money, send bits, gift subs or raid.
 
 Viewers in chat (name [badges]: personality):
@@ -170,9 +169,13 @@ def build_user_text(cfg, ctx: Context) -> str:
     if ctx.speech:
         said = " ".join(ctx.speech)
         parts.append(f'{who} just said: "{said}"')
+        if ctx.moods:
+            parts.append(mood_text(ctx.moods))
         parts.append(f"Write {lo} to {hi} new messages. Most of them react to what {who} just said.")
     else:
         parts.append(f"{who} hasn't said anything new.")
+        if ctx.moods:
+            parts.append(mood_text(ctx.moods))
         ask = f"Write {lo} to {hi} new messages."
         if ctx.spread >= 20:
             ask += (f" They'll appear one by one over the next {int(ctx.spread)} seconds,"
@@ -373,4 +376,16 @@ class DemoBrain:
             pool = self.GREET
         speakers = random.sample(self.roster, k=min(n, len(self.roster)))
         self.usage.calls += 1
-        return Batch(messages=[(v.name, random.choice(pool)) for v in speakers])
+        moods = [m for m in ctx.moods if m in MOODS]
+        asked = pool is self.ANSWER
+        messages, used = [], set()
+        for v in speakers:
+            options = pool
+            if moods and random.random() < 0.7:  # most of chat follows the mood, a few stay themselves
+                lines, answers = MOODS[random.choice(moods)][1:]
+                options = answers if asked else lines
+            fresh = [x for x in options if x not in used] or options
+            text = random.choice(fresh)
+            used.add(text)
+            messages.append((v.name, text))
+        return Batch(messages=messages)

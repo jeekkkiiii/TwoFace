@@ -38,8 +38,11 @@ stop_at_percent = 95
 [chat]
 # How busy chat is: "quiet", "normal" or "busy".
 speed = "normal"
-# Vibe: "wholesome" (all positive), "playful" (light teasing), or "roast" (chat roasts you, still friendly).
-tone = "playful"
+# Chat's mood. Leave empty for normal chat (friendly, a little teasing). Pick one or more of:
+#   cheerful, hype, wholesome, empathetic, chill, troll, prank, stupid, roast, brainrot
+# With several, chat is a mix: each viewer leans into the mood that suits them. Example: ["troll", "cheerful"]
+# You can change it live from the control panel too.
+mood = []
 # Seconds between "just watching" batches when you're not talking. Each batch is spread over
 # this time, so chat stays just as busy; a longer gap means fewer, bigger requests. Lower = chat
 # reacts to the screen sooner but uses more of your plan. When the screen hasn't changed for a

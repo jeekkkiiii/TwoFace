@@ -88,6 +88,7 @@ Go to **http://localhost:8765/panel** in your browser. Here you can:
 
 - check that chat can see your screen (it shows the last screenshot) and hear you (mic level meter and "what chat heard you say"),
 - pause chat, make it talk now, clear it, or switch between quiet, normal and busy,
+- change chat's mood: cheerful, hype, troll, prank, roast and more, or a mix of several,
 - type a line to chat instead of saying it (good for testing),
 - watch a running estimate of the cost.
 
@@ -103,7 +104,7 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | --- | --- |
 | `streamer.name` | What chat calls you. |
 | `streamer.description` | A sentence or two about your stream, so chat sounds like they know you. |
-| `chat.tone` | `wholesome`, `playful` (light teasing) or `roast`. |
+| `chat.mood` | Chat's mood: `cheerful`, `hype`, `wholesome`, `empathetic`, `chill`, `troll`, `prank`, `stupid`, `roast` or `brainrot`. Pick several for a mix, or leave it empty for normal chat. Change it live in the control panel. |
 | `chat.speed` | `quiet`, `normal` or `busy`. |
 | `viewers.count` / `viewers.seed` | How many viewers. Keep the same seed to get the same "regulars" every stream. |
 | `viewers.regulars` | Add your own named characters with their own personalities. |
@@ -199,6 +200,7 @@ fakechat/
   __main__.py    starts everything
   director.py    decides when chat talks and spaces messages out like real typing
   brain.py       the Claude prompt, the API connection, and the demo-mode lines
+  moods.py       chat moods: what Claude is told, and the free lines for each
   subscription.py  the subscription connection (runs Claude Code)
   viewers.py     generates the viewers (names, colours, badges, personalities)
   screen.py      screenshots from OBS or a monitor

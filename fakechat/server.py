@@ -9,6 +9,8 @@ from urllib.parse import urlparse
 
 from aiohttp import WSMsgType, web
 
+from .moods import MOODS, parse_moods
+
 log = logging.getLogger("fakechat.server")
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -81,6 +83,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
                 "language": str(cfg.streamer.language),
                 "transcript": [{"t": t, "text": x} for t, x in d.transcript],
                 "port": int(cfg.server.port),
+                "moods": {name: about for name, (about, _, _) in MOODS.items()},
             }))
             await ws.send_str(json.dumps(d.status()))
         try:
@@ -111,6 +114,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
             await d.clear_chat()
         elif kind == "speed" and cmd.get("value") in ("quiet", "normal", "busy"):
             d.speed = cmd["value"]
+        elif kind == "mood" and isinstance(cmd.get("value"), (list, str)):
+            d.set_moods(parse_moods(cmd["value"]))
         await d.push_status()
 
     app.router.add_get("/", root)

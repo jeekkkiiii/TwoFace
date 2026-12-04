@@ -11,6 +11,7 @@ import time
 from collections import deque
 
 from .brain import SPEEDS, Batch, Context, DemoBrain, batch_size
+from .moods import OLD_TONES, parse_moods
 from .screen import Grabber, Shot, _fingerprint, looks_same
 from .viewers import Viewer
 
@@ -39,6 +40,7 @@ class Director:
         self.started = time.time()
         self.paused = False
         self.speed = str(cfg.chat.speed).lower() if str(cfg.chat.speed).lower() in SPEEDS else "normal"
+        self.moods = parse_moods(cfg.chat.mood) or OLD_TONES.get(str(cfg.chat.tone).lower(), [])
 
         self.chat_log: deque[tuple[str, str]] = deque(maxlen=30)  # what's been shown
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
@@ -54,6 +56,8 @@ class Director:
         self._force = True  # "Chat now" button, and the hello at launch
         self._idle = 0  # ambient batches in a row with a still screen and no talking
         self._last_call = 0.0
+        self._hold_until = 0.0  # a forced batch waits until then (moods still being clicked)
+        self._drop_leftovers = False  # the mood changed: don't show the older batch's leftovers
         self._wake = asyncio.Event()
         self._pending: list[tuple[float, int, dict]] = []  # (due time, batch id, message)
         self._batch_ids = itertools.count(1)
@@ -78,6 +82,15 @@ class Director:
         self._force = True
         self._wake.set()
 
+    def set_moods(self, moods: list[str]) -> None:
+        """Change chat's mood live. A new batch in the new mood follows shortly, once you stop clicking."""
+        if moods == self.moods:
+            return
+        self.moods = moods
+        self._drop_leftovers = True
+        self._hold_until = time.time() + 2.5
+        self.trigger_now()
+
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
         if paused:
@@ -101,7 +114,7 @@ class Director:
         min_gap = max(1.0, float(self.cfg.chat.min_gap))
         since = time.time() - self._last_call
         if self._force:
-            due = min_gap
+            return max(min_gap - since, self._hold_until - time.time())
         elif self._speech and self.cfg.chat.react_to_voice:
             due = min_gap if self._to_chat else max(min_gap, float(self.cfg.chat.talk_gap))
         else:
@@ -178,6 +191,7 @@ class Director:
             # Sized for the normal gap, so a slowed-down idle chat is also a quieter one.
             count=batch_size(self.speed, bool(speech), float(self.cfg.chat.ambient_interval)),
             spread=spread,
+            moods=list(self.moods),
         )
         batch = await self.brain.generate(ctx)
 
@@ -203,7 +217,8 @@ class Director:
         bid = next(self._batch_ids)
         # Newer context goes first. A few unshown messages from the older batch still follow it,
         # so what was already written isn't thrown away; the rest is dropped as stale.
-        leftovers = [m for _, _, m in self._pending[:KEEP_LEFTOVERS]]
+        leftovers = [] if self._drop_leftovers else [m for _, _, m in self._pending[:KEEP_LEFTOVERS]]
+        self._drop_leftovers = False
         self._pending.clear()
         now = time.time()
         n = len(batch.messages)
@@ -268,6 +283,7 @@ class Director:
             "screen": self.grabber.status,
             "paused": self.paused,
             "speed": self.speed,
+            "moods": self.moods,
             "uptime": time.time() - self.started,
             "calls": u.calls,
             "errors": u.errors,

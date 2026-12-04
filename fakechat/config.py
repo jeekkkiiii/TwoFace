@@ -18,7 +18,8 @@ DEFAULTS: dict[str, Any] = {
                "stop_at_percent": 95},
     "chat": {
         "speed": "normal",
-        "tone": "playful",
+        "mood": [],
+        "tone": "",  # before moods existed: "wholesome", "playful" or "roast"
         "ambient_interval": 45,
         "react_to_voice": True,
         "min_gap": 5,
