@@ -12,7 +12,7 @@ from collections import deque
 
 from .brain import SPEEDS, Batch, Context, DemoBrain, batch_size
 from .moods import OLD_TONES, parse_moods
-from .screen import Grabber, Shot, _fingerprint, looks_same
+from .screen import Grabber, Shot, _fingerprint, looks_same, shrink
 from .viewers import Viewer
 
 log = logging.getLogger("twoface.director")
@@ -122,7 +122,7 @@ class Director:
     def _interval(self) -> float:
         """Seconds between "just watching" batches: longer while the screen sits still and nobody talks."""
         base = max(5.0, float(self.cfg.chat.ambient_interval))
-        return base * min(2.0, 1.0 + 0.5 * self._idle)
+        return base * min(3.0, 1.0 + 0.5 * self._idle)
 
     def _due_in(self) -> float:
         """Seconds until the next batch should start."""
@@ -189,7 +189,14 @@ class Director:
         shot = await self.grabber.grab()
         if shot is not None:
             self.last_shot = shot
+        if shot is not None and shot.live is False and bool(self.cfg.chat.only_when_live):
+            # OBS isn't streaming or recording: nobody would see chat, so don't spend anything on it.
+            self.brain.status = "waiting: OBS isn't streaming or recording (chat.only_when_live)"
+            return
         image, skipped = self._pick_image(shot, speech)
+        if image is not None and not speech:
+            # Just watching: a smaller picture is plenty to react to what's on screen.
+            image = shrink(image, int(self.cfg.screen.ambient_max_size))
         # A still screen with nobody talking: slow down, like real chat on a BRB screen.
         self._idle = self._idle + 1 if (skipped == "unchanged" and not speech) else 0
         spread = 0.0 if speech else self._interval() * 0.9
@@ -201,7 +208,7 @@ class Director:
             image=image,
             image_skipped=skipped,
             speech=speech,
-            recent_chat=list(self.chat_log)[-15:],
+            recent_chat=list(self.chat_log)[-10:],
             notes=[(t - self.started, n) for t, n in self.notes],
             # Sized for the normal gap, so a slowed-down idle chat is also a quieter one.
             count=batch_size(self.speed, bool(speech), float(self.cfg.chat.ambient_interval)),

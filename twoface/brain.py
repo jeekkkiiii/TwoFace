@@ -341,10 +341,13 @@ class ClaudeBrain:
         content = user_content(self.cfg, ctx)
         feed = LineFeed(self.names, int(self.cfg.chat.max_message_chars), on_message)
         t0 = time.time()
+        # Just-watching batches can use a cheaper model; replies to the streamer keep the main one.
+        ambient = str(getattr(self.cfg.claude, "ambient_model", "") or "").strip()
+        model = ambient if ambient and ctx.trigger == "ambient" else self.model
         try:
             async with self.client.beta.messages.stream(
-                model=self.model,
-                max_tokens=8000,
+                model=model,
+                max_tokens=1500,  # a batch is a few short lines: this only stops a runaway reply
                 system=self.system,
                 messages=[{"role": "user", "content": content}],
                 output_config={"effort": str(self.cfg.claude.effort)},
@@ -385,7 +388,7 @@ class ClaudeBrain:
                 return None
             raise
 
-        self.usage.add(self.model, resp.usage, time.time() - t0)
+        self.usage.add(model, resp.usage, time.time() - t0)
         self.usage.first_latency = (feed.first_at - t0) if feed.first_at else self.usage.last_latency
         if resp.stop_reason == "refusal":
             self.status = "Claude skipped one batch (declined)."

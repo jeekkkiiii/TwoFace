@@ -24,6 +24,9 @@ connection = "subscription"
 model = "claude-opus-5-5"
 # How hard the model thinks before answering: low is fastest, and chat doesn't need more.
 effort = "low"
+# Optional cheaper model for "just watching" batches (replies to what you say keep the model above),
+# e.g. "claude-haiku-5-5". Only used with an API key; leave empty to use the same model for everything.
+ambient_model = ""
 # Only for connection = "api". Leave blank to use `ant auth login` or ANTHROPIC_API_KEY.
 # If you paste a key here, never share or upload this file.
 api_key = ""
@@ -65,6 +68,8 @@ max_message_chars = 140
 #   "canned"  free pre-written lines, so chat doesn't go dead (nothing is sent to Claude)
 #   "silent"  chat goes quiet until Claude is back
 when_stopped = "canned"
+# OBS only: stay quiet (and spend nothing) unless OBS is streaming or recording.
+only_when_live = false
 
 [viewers]
 # How many different fake viewers exist.
@@ -92,6 +97,8 @@ monitor = 1
 # Screenshots are shrunk to this many pixels on the long edge before being sent. Bigger pictures use
 # more of your plan: 1024 still shows game text and HUDs clearly. 1280 for tiny text, 768 to save more.
 max_size = 1024
+# Smaller picture for "just watching" batches; replies to what you say keep max_size. Saves tokens.
+ambient_max_size = 512
 # Don't resend the picture when the screen hasn't changed (BRB screens, menus).
 skip_unchanged = true
 # While you're talking, send a new picture at most this often (seconds), unless the OBS scene

@@ -17,6 +17,24 @@ class Shot:
     jpeg: bytes
     scene: str  # OBS scene name, or "" when unknown
     taken_at: float
+    live: bool | None = None  # OBS is streaming or recording; None when unknown (not OBS)
+
+
+def shrink(jpeg: bytes, size: int) -> bytes:
+    """The same picture, at most `size` pixels wide or tall. Smaller pictures cost fewer tokens."""
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(jpeg)) as im:
+            if max(im.size) <= size:
+                return jpeg
+            im = im.convert("RGB")
+            im.thumbnail((size, size))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=70)
+            return buf.getvalue()
+    except Exception:
+        return jpeg
 
 
 def _fingerprint(jpeg: bytes) -> list[int] | None:
@@ -84,8 +102,14 @@ class ObsGrabber(Grabber):
             data = resp.image_data
             if "," in data:
                 data = data.split(",", 1)[1]
-            self.status = f"watching OBS: {target}"
-            return Shot(jpeg=base64.b64decode(data), scene=scene, taken_at=time.time())
+            live = None
+            try:
+                live = bool(self._client.get_stream_status().output_active
+                            or self._client.get_record_status().output_active)
+            except Exception:
+                pass
+            self.status = f"watching OBS: {target}" + (" (not live)" if live is False else "")
+            return Shot(jpeg=base64.b64decode(data), scene=scene, taken_at=time.time(), live=live)
         except Exception as e:
             log.warning("OBS screenshot failed: %s", e)
             self.status = f"OBS screenshot failed: {e}"
