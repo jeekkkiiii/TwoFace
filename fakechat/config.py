@@ -14,7 +14,8 @@ EXAMPLE = ROOT / "config.example.toml"
 
 DEFAULTS: dict[str, Any] = {
     "streamer": {"name": "", "description": "", "language": "English"},
-    "claude": {"connection": "subscription", "model": "claude-opus-5-5", "effort": "low", "api_key": "", "cli_path": ""},
+    "claude": {"connection": "subscription", "model": "claude-opus-5-5", "effort": "low", "api_key": "", "cli_path": "",
+               "stop_at_percent": 95},
     "chat": {
         "speed": "normal",
         "tone": "playful",
@@ -22,6 +23,7 @@ DEFAULTS: dict[str, Any] = {
         "react_to_voice": True,
         "min_gap": 5,
         "max_message_chars": 140,
+        "when_stopped": "canned",
     },
     "viewers": {"count": 30, "seed": 7, "regulars": []},
     "screen": {

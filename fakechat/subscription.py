@@ -3,6 +3,10 @@
 Fake Chat never sees or stores your login: you sign in to Claude Code yourself, through Anthropic's own
 sign-in, and Fake Chat runs the unmodified `claude` program for each batch of messages. Usage counts
 against your plan's limits, the same as your chats and Claude Code sessions.
+
+Spending guard: Fake Chat only runs when Claude Code is signed in with a Claude subscription (never an
+API key or pay-per-use account), watches your plan's usage, and stops asking Claude before a limit is
+reached, so it never runs on paid usage credits. It starts again by itself once the limit has reset.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 from .brain import Batch, Context, Usage, build_system_prompt, parse_reply, user_content
@@ -29,10 +34,16 @@ INSTALL_HINT = (
     "and sign in with your Claude account, then restart Fake Chat."
 )
 LOGIN_HINT = (
-    "Claude Code isn't signed in to your Claude account. Open a terminal, run `claude`, sign in "
-    "(or type /login), then restart Fake Chat."
+    "Claude Code isn't signed in to your Claude subscription. Open a terminal, run `claude`, type /login and "
+    "choose your Claude account (not a Console/API account), then restart Fake Chat."
 )
-LIMIT_COOLDOWN = 10 * 60  # seconds to wait after hitting the plan's usage limit
+WINDOW_NAMES = {
+    "five_hour": "5-hour limit",
+    "seven_day": "weekly limit",
+    "seven_day_oauth_apps": "weekly limit",
+    "seven_day_opus": "weekly Opus limit",
+    "seven_day_sonnet": "weekly Sonnet limit",
+}
 
 
 def find_claude(custom: str = "") -> str | None:
@@ -49,6 +60,25 @@ def find_claude(custom: str = "") -> str | None:
     return None
 
 
+def _clock(epoch: float | None) -> str:
+    if not epoch:
+        return "when it resets"
+    return datetime.fromtimestamp(epoch).strftime("%a %H:%M") if epoch - time.time() > 86400 \
+        else datetime.fromtimestamp(epoch).strftime("%H:%M")
+
+
+def _epoch(value) -> float | None:
+    """resets_at comes as an ISO string from the usage report and as epoch seconds in rate-limit events."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 class SubscriptionBrain:
     name = "claude"
     billing = "subscription"
@@ -57,11 +87,19 @@ class SubscriptionBrain:
         self.cfg = cfg
         self.names = {v.name for v in roster}
         self.model = str(cfg.claude.model)
+        self.stop_at = min(100.0, max(10.0, float(getattr(cfg.claude, "stop_at_percent", 95))))
         self.usage = Usage()
         self.auth_failed = False
-        self.cooldown_until = 0.0
         self.exe = find_claude(str(getattr(cfg.claude, "cli_path", "") or ""))
         self.status = f"ready (your Claude plan, {self.model})" if self.exe else INSTALL_HINT
+
+        # Spending guard state.
+        self.account_ok = False
+        self.stop_reason: str | None = None   # set while Fake Chat has stopped asking Claude
+        self.stop_until: float | None = None  # when the limit resets, if known
+        self.next_check = 0.0                 # next plan-usage check
+        self.plan_usage = ""                  # e.g. "5-hour limit 42% · weekly limit 18%"
+        self.plan_warning = ""                # e.g. usage credits are switched on
 
         # An empty folder to run in, so Claude Code doesn't pick up project files, and the prompt as a file.
         self.workdir = Path(tempfile.mkdtemp(prefix="fakechat-"))
@@ -72,45 +110,193 @@ class SubscriptionBrain:
         self.env = {k: v for k, v in os.environ.items()
                     if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE")}
 
+    # ---- the director reads this: True while Claude is stopped to protect your plan -----------------
+
     @property
     def cooling_down(self) -> bool:
-        return time.time() < self.cooldown_until
+        return self.stop_reason is not None
 
-    def _args(self) -> list[str]:
+    # ---- running Claude Code -----------------------------------------------------------------------
+
+    def _base_args(self) -> list[str]:
         return [
             "-p",
             "--input-format", "stream-json",
             "--output-format", "stream-json", "--verbose",
             "--model", self.model,
-            "--effort", str(self.cfg.claude.effort),
-            "--system-prompt-file", str(self.prompt_file),
             "--tools", "",                # chat only talks: no file, shell or web tools
             "--strict-mcp-config",        # don't start your MCP servers
             "--setting-sources", "",      # skip your hooks, CLAUDE.md and project settings
             "--no-session-persistence",   # keep these out of your Claude Code session history
-            "--max-turns", "1",
         ]
+
+    async def _spawn(self, extra: list[str]):
+        return await asyncio.create_subprocess_exec(
+            self.exe, *self._base_args(), *extra,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            cwd=self.workdir, env=self.env,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    async def _control(self) -> tuple[dict | None, dict | None]:
+        """Asks Claude Code who is signed in and how much of the plan is used. Uses no model time."""
+        proc = await self._spawn([])
+        assert proc.stdin and proc.stdout
+        for rid, req in (("init", {"subtype": "initialize"}),
+                         ("usage", {"subtype": "get_usage", "skip_behaviors": True})):
+            proc.stdin.write((json.dumps({"type": "control_request", "request_id": rid, "request": req}) + "\n").encode())
+        await proc.stdin.drain()
+        answers: dict[str, dict | None] = {}
+        try:
+            async def read():
+                while len(answers) < 2:
+                    raw = await proc.stdout.readline()
+                    if not raw:
+                        return
+                    try:
+                        event = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    if event.get("type") == "control_response":
+                        r = event.get("response") or {}
+                        answers[r.get("request_id")] = r.get("response") if r.get("subtype") == "success" else None
+            await asyncio.wait_for(read(), timeout=30)
+        except asyncio.TimeoutError:
+            pass
+        finally:
+            proc.stdin.close()
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=10)
+            except asyncio.TimeoutError:
+                proc.kill()
+        return answers.get("init"), answers.get("usage")
+
+    # ---- the spending guard ------------------------------------------------------------------------
+
+    def _check_account(self, init: dict | None) -> bool:
+        """Only a Claude subscription login is allowed: anything else would be billed per use."""
+        acct = (init or {}).get("account") or {}
+        provider = acct.get("apiProvider") or "firstParty"
+        if init is None:
+            self._auth_problem("Couldn't ask Claude Code which account it's signed in with. "
+                               "Update it with `claude update`, then restart Fake Chat.")
+        elif provider != "firstParty":
+            self._auth_problem(f"Claude Code is set up to use {provider}, which is billed separately from "
+                               "your Claude plan. Fake Chat won't run on it.")
+        elif acct.get("apiKeySource"):
+            self._auth_problem(f"Claude Code is using an API key ({acct['apiKeySource']}), which is billed per use, "
+                               "so Fake Chat won't run on it. Open a terminal, run `claude`, type /login and choose "
+                               "your Claude subscription account, then restart Fake Chat.")
+        elif not acct.get("subscriptionType"):
+            self._auth_problem(LOGIN_HINT)
+        else:
+            self.account_ok = True
+            log.info("Claude Code is signed in with a Claude %s plan.", acct["subscriptionType"])
+        return self.account_ok
+
+    def _windows(self, report: dict) -> list[tuple[str, float, float | None]]:
+        """(name, percent used, resets at) for every plan limit that applies to the chosen model."""
+        limits = report.get("rate_limits") or {}
+        model = self.model.lower()
+        rows = []
+        for key, label in WINDOW_NAMES.items():
+            if (key == "seven_day_opus" and "opus" not in model) or (key == "seven_day_sonnet" and "sonnet" not in model):
+                continue
+            w = limits.get(key)
+            if isinstance(w, dict) and w.get("utilization") is not None:
+                rows.append((label, float(w["utilization"]), _epoch(w.get("resets_at"))))
+        for w in limits.get("model_scoped") or []:
+            name = str(w.get("display_name") or "")
+            if name and name.lower() in model and w.get("utilization") is not None:
+                rows.append((f"weekly {name} limit", float(w["utilization"]), _epoch(w.get("resets_at"))))
+        return rows
+
+    async def _check_usage(self) -> None:
+        """Reads the plan's usage and stops (or resumes) chat. Costs nothing: no model is called."""
+        init, report = await self._control()
+        if not self.account_ok and not self._check_account(init):
+            return
+        if not report or not report.get("rate_limits"):
+            # Couldn't read the limits this time; the per-request signals still protect you. Try again soon.
+            self.plan_usage = "plan usage unavailable right now"
+            self.next_check = time.time() + 120
+            return
+
+        credits = (report["rate_limits"].get("extra_usage") or {})
+        if credits.get("is_enabled") and not self.plan_warning:
+            log.warning("Usage credits are switched on in your Claude account (claude.ai > Settings > Usage).")
+        self.plan_warning = (
+            "Usage credits are ON in your Claude account. Fake Chat still stops before your limit, but to make "
+            "extra charges impossible, turn them off at claude.ai → Settings → Usage."
+            if credits.get("is_enabled") else "")
+
+        rows = self._windows(report)
+        self.plan_usage = " · ".join(f"{n} {p:.0f}%" for n, p, _ in rows) or "no plan limits reported"
+        worst = max(rows, key=lambda r: r[1], default=None)
+        if worst and worst[1] >= self.stop_at:
+            self._stop(f"your {worst[0]} is {worst[1]:.0f}% used (Fake Chat stops at {self.stop_at:.0f}%)", worst[2])
+        elif self.stop_reason:
+            log.info("Plan usage is back under the limit; Claude chat resumes.")
+            self.stop_reason, self.stop_until = None, None
+        # Check more often as you get close to a limit.
+        top = worst[1] if worst else 0.0
+        self.next_check = time.time() + (60 if top >= self.stop_at - 15 else 300)
+
+    def _apply_rate_limit(self, info: dict) -> None:
+        """Signals Claude Code reports with each answer."""
+        resets = _epoch(info.get("resetsAt"))
+        if info.get("isUsingOverage") or info.get("overageInUse") or info.get("rateLimitType") == "overage":
+            self._stop("your plan's limit ran out and Claude started using usage credits", resets or _epoch(info.get("overageResetsAt")))
+        elif info.get("errorCode") == "credits_required" or info.get("status") == "rejected":
+            self._stop("your plan's usage limit is reached", resets)
+        if info.get("utilization") is not None:
+            self.plan_usage = f"current limit {float(info['utilization']) * 100:.0f}% used"
+        if self.stop_reason:
+            return
+        if info.get("utilization") is not None and float(info["utilization"]) * 100 >= self.stop_at:
+            self._stop(f"your plan's limit is {float(info['utilization']) * 100:.0f}% used "
+                       f"(Fake Chat stops at {self.stop_at:.0f}%)", resets)
+        elif info.get("status") == "allowed_warning":
+            self.next_check = min(self.next_check, time.time() + 30)  # getting close: look again soon
+
+    def _stop(self, reason: str, resets_at: float | None) -> None:
+        if self.stop_reason is None:
+            log.warning("Stopped asking Claude: %s.", reason)
+        self.stop_reason = reason
+        self.stop_until = resets_at
+        # Look again after the reset, or every 10 minutes when the reset time isn't known.
+        self.next_check = (resets_at + 30) if resets_at else time.time() + 600
+
+    def _stopped_status(self) -> str:
+        filler = "free canned lines" if str(self.cfg.chat.when_stopped).lower() != "silent" else "nothing"
+        when = (f"until it resets at about {_clock(self.stop_until)}" if self.stop_until
+                else "until it resets (Fake Chat checks every 10 minutes)")
+        return (f"Stopped to protect your plan: {self.stop_reason}. Nothing is sent to Claude {when}; "
+                f"chat shows {filler} meanwhile.")
+
+    # ---- writing chat ------------------------------------------------------------------------------
 
     async def generate(self, ctx: Context) -> Batch | None:
         if self.exe is None:
             self._auth_problem(INSTALL_HINT)
             return None
-        if self.cooling_down:
-            return None
-
-        line = json.dumps({"type": "user", "message": {"role": "user", "content": user_content(self.cfg, ctx)}})
-        t0 = time.time()
         try:
-            proc = await asyncio.create_subprocess_exec(
-                self.exe, *self._args(),
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                cwd=self.workdir, env=self.env,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            if not self.account_ok or time.time() >= self.next_check:
+                await self._check_usage()
         except FileNotFoundError:
             self.exe = None
             self._auth_problem(INSTALL_HINT)
             return None
+        if self.auth_failed:
+            return None
+        if self.stop_reason:
+            self.status = self._stopped_status()
+            return None
+
+        line = json.dumps({"type": "user", "message": {"role": "user", "content": user_content(self.cfg, ctx)}})
+        t0 = time.time()
+        proc = await self._spawn(["--effort", str(self.cfg.claude.effort),
+                                  "--system-prompt-file", str(self.prompt_file), "--max-turns", "1"])
         try:
             out, err = await asyncio.wait_for(proc.communicate((line + "\n").encode("utf-8")), timeout=120)
         except asyncio.TimeoutError:
@@ -125,7 +311,9 @@ class SubscriptionBrain:
                 event = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            if event.get("type") == "result":
+            if event.get("type") == "rate_limit_event":
+                self._apply_rate_limit(event.get("rate_limit_info") or {})
+            elif event.get("type") == "result":
                 result = event
         stderr = err.decode("utf-8", "replace").strip()
 
@@ -145,7 +333,9 @@ class SubscriptionBrain:
             self.usage.errors += 1
             self.status = "Couldn't read Claude's reply; skipping one batch."
             return None
-        self.status = f"live on your Claude plan ({self.model}, {self.usage.last_latency:.1f}s per batch)"
+        # This answer was already paid for by your plan, so show it even if the guard just stopped.
+        self.status = (self._stopped_status() if self.stop_reason else
+                       f"live on your Claude plan ({self.model}, {self.usage.last_latency:.1f}s per batch)")
         return batch
 
     def _count(self, result: dict, latency: float) -> None:
@@ -164,12 +354,11 @@ class SubscriptionBrain:
         if any(k in low for k in ("/login", "not logged in", "log in", "login", "invalid api key",
                                   "authentication", "oauth", "unauthorized")):
             self._auth_problem(LOGIN_HINT)
-        elif any(k in low for k in ("usage limit", "hit your limit", "limit reached", "limit will reset", "resets at")):
-            self.cooldown_until = time.time() + LIMIT_COOLDOWN
+        elif any(k in low for k in ("usage limit", "hit your limit", "limit reached", "limit will reset",
+                                    "resets at", "credits")):
             self.usage.errors += 1
-            self.status = (f"Your Claude plan's usage limit is reached ({message.strip()[:120]}). "
-                           f"Chat uses canned lines and tries again in {LIMIT_COOLDOWN // 60} min.")
-            log.warning(self.status)
+            self._stop("your plan's usage limit is reached", None)
+            self.status = self._stopped_status()
         elif "model" in low and any(k in low for k in ("not found", "not available", "invalid", "access")):
             self.usage.errors += 1
             self.status = (f"Your plan can't use '{self.model}' in Claude Code. "

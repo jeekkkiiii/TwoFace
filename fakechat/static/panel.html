@@ -67,6 +67,10 @@
   .line .t { color: var(--dim); font-size: 11px; margin-right: 6px; }
   #notes { margin: 0; padding-left: 18px; color: var(--dim); line-height: 1.5; }
   .empty { color: var(--dim); font-style: italic; }
+  .plan { margin: 0 0 10px; color: var(--text); }
+  .warnbox { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; line-height: 1.45;
+             background: rgba(242, 179, 61, .12); border: 1px solid rgba(242, 179, 61, .45); color: #f6d58f; }
+  #s-brain.stopped { color: #f6d58f; }
 </style>
 </head>
 <body>
@@ -120,6 +124,8 @@
 
     <section>
       <h2>Usage this session</h2>
+      <p id="plan" class="plan" hidden></p>
+      <p id="plan-warn" class="warnbox" hidden></p>
       <div class="stats">
         <div class="stat"><b id="c-cost">$0.00</b><span id="c-cost-label">estimated cost</span></div>
         <div class="stat"><b id="c-calls">0</b><span>batches written</span></div>
@@ -183,8 +189,13 @@
 
   function onStatus(s) {
     $("s-brain").textContent = s.brain;
+    $("s-brain").classList.toggle("stopped", !!s.stopped);
+    $("plan").hidden = !s.plan_usage;
+    $("plan").textContent = s.plan_usage ? "Plan usage: " + s.plan_usage : "";
+    $("plan-warn").hidden = !s.plan_warning;
+    $("plan-warn").textContent = s.plan_warning || "";
     const brainBad = /error|can't|rejected|no claude|unknown|denied|isn't|limit/i.test(s.brain);
-    setDot("d-brain", s.paused ? "warn" : brainBad ? "bad" : s.mode === "demo" ? "warn" : "ok");
+    setDot("d-brain", s.paused || s.stopped ? "warn" : brainBad ? "bad" : s.mode === "demo" ? "warn" : "ok");
     $("s-screen").textContent = s.screen;
     setDot("d-screen", /^(watching|connected)/.test(s.screen) ? "ok" : /^off/.test(s.screen) ? "" : "bad");
     paused = s.paused;

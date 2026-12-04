@@ -30,6 +30,10 @@ api_key = ""
 # Only for connection = "subscription", if Fake Chat can't find Claude Code by itself:
 # the full path to claude.exe (Windows) or claude (Mac/Linux).
 cli_path = ""
+# Spending guard (connection = "subscription"): Fake Chat stops asking Claude when any of your plan's
+# limits (5-hour or weekly) reaches this percentage, so it never runs into paid usage credits.
+# It starts again by itself after the limit resets. 95 also leaves a little for your own Claude use.
+stop_at_percent = 95
 
 [chat]
 # How busy chat is: "quiet", "normal" or "busy".
@@ -45,6 +49,10 @@ react_to_voice = true
 min_gap = 5
 # Longest message, in characters.
 max_message_chars = 140
+# What chat shows while Claude is stopped because your plan's limit is (nearly) used up:
+#   "canned"  free pre-written lines, so chat doesn't go dead (nothing is sent to Claude)
+#   "silent"  chat goes quiet until Claude is back
+when_stopped = "canned"
 
 [viewers]
 # How many different fake viewers exist.

@@ -46,7 +46,7 @@ Fake Chat uses your own Claude plan through **Claude Code**, Anthropic's command
 That's it: `config.toml` uses `connection = "subscription"` by default.
 
 What you should know:
-- **It uses your plan's usage limits.** Fake Chat's messages come out of the same allowance as your Claude chats and Claude Code. A long stream can use a lot of it (see [Usage](#usage-and-costs)). If you hit the limit mid-stream, chat switches to canned lines and tries Claude again every 10 minutes.
+- **It uses your plan's usage limits, and never costs extra.** Fake Chat's messages come out of the same allowance as your Claude chats and Claude Code. Before you reach a limit, Fake Chat stops asking Claude, then starts again by itself when the limit resets (see [Will it cost me extra?](#will-it-cost-me-extra)).
 - **It's for you only.** Anthropic's terms allow signing in to Claude Code with your own subscription. Don't share your Claude login or run this for other people on your plan.
 - Fake Chat starts Claude Code with no tools, no plugins and no project files, and doesn't save these runs in your Claude Code history.
 
@@ -112,6 +112,8 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
 | `claude.model` | Which Claude model writes chat (see [Usage](#usage-and-costs)). |
 | `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
+| `claude.stop_at_percent` | Stop asking Claude when a plan limit reaches this % (default 95). |
+| `chat.when_stopped` | While stopped: `canned` (free pre-written lines) or `silent`. |
 
 **Overlay styles** go at the end of the Browser Source URL:
 
@@ -127,7 +129,22 @@ Example: `http://localhost:8765/overlay?theme=bubble&size=20&fade=60`
 
 Fake Chat asks Claude for new messages every ~30 seconds, plus once each time you finish a sentence. That's roughly 150–250 requests per hour of streaming, each with a small screenshot.
 
-**With your subscription** (the default) there's no extra bill, but it uses your plan's usage limits, which you share with your Claude chats and Claude Code. How far a plan goes depends on the plan and the model. Max and Ultra plans go much further than Pro. To make it last longer:
+### Will it cost me extra?
+
+**No.** With your subscription (the default), Fake Chat only uses the usage that's already included in your plan. The one way a Claude plan can cost more is **usage credits**: an optional setting that lets you keep going past your limits and pay for what you use. Two things stop that from happening:
+
+1. **Keep usage credits off.** They're off unless you turned them on. Check at [claude.ai → Settings → Usage](https://claude.ai/settings/usage). With them off, hitting a limit just means Claude says "not right now" until it resets. Nothing is charged. This is the only switch that makes extra charges impossible, and the control panel warns you if it's on.
+2. **Fake Chat's spending guard** (always on):
+   - It only runs if Claude Code is signed in with your Claude subscription. If Claude Code would bill an API key, a Console account, or a cloud provider instead, Fake Chat refuses to start Claude chat and tells you why.
+   - It checks your plan usage (5-hour and weekly limits) when it starts and every few minutes after that, more often as you get close. These checks don't use any of your allowance.
+   - When any limit reaches **95%** (`claude.stop_at_percent`), it stops sending anything to Claude. It also stops right away if Claude Code reports that a limit is reached or that usage credits have started being used.
+   - While stopped, chat shows free canned lines (or nothing, with `chat.when_stopped = "silent"`). When the limit resets, Fake Chat checks your usage again and switches Claude back on by itself.
+
+The control panel shows your plan usage ("5-hour limit 42% · weekly limit 18%") and, while stopped, why and roughly when it resets.
+
+### Making your plan last longer
+
+Fake Chat's usage comes out of the same allowance as your Claude chats and Claude Code. How far that goes depends on your plan and the model; Max and Ultra go much further than Pro. To make it last longer:
 
 - `claude.model = "sonnet"` or `"haiku"` uses less of your limit than Opus. Haiku's reactions are simpler.
 - Raise `chat.ambient_interval` (say to `45` or `60`) so chat talks less often when you're quiet.
@@ -152,7 +169,9 @@ The control panel shows how many batches chat has written, and what they would h
 | Panel says "can't reach OBS" | OBS must be open, with Tools → WebSocket Server Settings → Enable ticked, and the port and password in `config.toml` must match. Restart Fake Chat after changing the config. |
 | Panel says "Claude Code isn't installed" | Do [step 2](#2-connect-it-to-your-claude-subscription), then open a **new** terminal (or restart your PC) and start Fake Chat again. If it still can't find it, put the full path to `claude.exe` in `claude.cli_path`. |
 | Panel says "isn't signed in" | Run `claude` in a terminal, sign in (or type `/login`), then restart Fake Chat. Chat runs in demo mode until then. |
-| Panel says the usage limit is reached | Your plan's limit for now is used up. Chat uses canned lines and retries every 10 minutes. Switch to a lighter model or slow chat down next time. |
+| Panel says "Stopped to protect your plan" | A plan limit is at 95% or more. Nothing is sent to Claude until it resets, and then chat switches back on by itself. Next time, use a lighter model or slow chat down. |
+| Panel says Claude Code "is using an API key" or a cloud provider | Claude Code would bill that instead of your plan, so Fake Chat won't use it. Run `claude`, type `/login`, choose your Claude subscription account, and remove any `ANTHROPIC_API_KEY` or `apiKeyHelper` you set up for Claude Code. |
+| Panel warns "Usage credits are ON" | Turn them off at claude.ai → Settings → Usage if you want extra charges to be impossible. |
 | Panel says your plan can't use a model | Set `claude.model = "sonnet"` in `config.toml`. |
 | (API account) "No Claude credentials found" or "credit balance is too low" | Sign in with `ant auth login` or set `api_key`, and add credits in the Claude Console under Billing. |
 | Chat doesn't hear me | Check the level meter in the panel while you talk. Pick the right mic with `voice.mic`, or raise `voice.sensitivity` (try `1.5`–`2`). |

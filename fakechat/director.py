@@ -134,7 +134,9 @@ class Director:
             self.brain = DemoBrain(self.cfg, self.roster_list, reason="Claude not signed in")
             self.brain.status = f"demo mode. {reason}"
             batch = await self.brain.generate(ctx)
-        if batch is None and getattr(self.brain, "cooling_down", False):
+        if (batch is None and getattr(self.brain, "cooling_down", False)
+                and str(self.cfg.chat.when_stopped).lower() != "silent"):
+            # Claude is stopped to protect your plan: free canned lines keep chat alive.
             batch = await self._filler.generate(ctx)
         if not batch:
             return
@@ -200,6 +202,9 @@ class Director:
             "brain": self.brain.status,
             "mode": self.brain.name,
             "billing": getattr(self.brain, "billing", "api"),
+            "stopped": bool(getattr(self.brain, "cooling_down", False)),
+            "plan_usage": getattr(self.brain, "plan_usage", ""),
+            "plan_warning": getattr(self.brain, "plan_warning", ""),
             "screen": self.grabber.status,
             "paused": self.paused,
             "speed": self.speed,
