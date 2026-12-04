@@ -132,6 +132,8 @@ def load_whisper(cfg, report: Callable[[str], None]):
             return _model
         from faster_whisper import WhisperModel
 
+        # The model downloads from Hugging Face, which suggests signing in for faster downloads. Not needed.
+        logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
         want = str(cfg.voice.device or "auto").strip().lower()
         if want in ("auto", "gpu") and game_first(cfg):
             devices = ["cpu"]
