@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake Chat control panel</title>
+<style>
+  :root {
+    --bg: #0f1015;
+    --card: #181a22;
+    --line: #2a2d38;
+    --text: #e9e9ef;
+    --dim: #9a9cab;
+    --accent: #7c5cff;
+    --ok: #2fbf71;
+    --warn: #f2b33d;
+    --bad: #ef5a5a;
+    font-family: "Inter", "Segoe UI", Roboto, Arial, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 700; }
+  #conn { font-size: 12px; color: var(--dim); }
+  main {
+    display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 16px;
+    padding: 16px 20px; max-width: 1280px;
+  }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 10px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .status { display: grid; grid-template-columns: 70px 1fr; gap: 8px 10px; align-items: start; }
+  .status .k { color: var(--dim); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--dim); vertical-align: 1px; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  button, select, input[type=text] {
+    font: inherit; color: var(--text); background: #232633; border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 12px;
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: #444a5c; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+  input[type=text] { flex: 1; min-width: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; padding: 7px 12px; }
+  .seg button.sel { background: #2d3142; }
+  .meter { height: 8px; background: #232633; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  .meter div { height: 100%; width: 0; background: var(--ok); transition: width .12s linear; }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .stat { background: #1f2230; border-radius: 8px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 18px; }
+  .stat span { color: var(--dim); font-size: 12px; }
+  .hint { color: var(--dim); font-size: 12px; line-height: 1.5; margin: 8px 0 0; }
+  code { background: #232633; padding: 2px 6px; border-radius: 5px; font-size: 12.5px; }
+  #shot { width: 100%; border-radius: 8px; display: none; margin-top: 10px; border: 1px solid var(--line); }
+  #chat, #heard { height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  #heard { height: 180px; }
+  .line { line-height: 1.4; overflow-wrap: anywhere; }
+  .line .n { font-weight: 700; }
+  .line .t { color: var(--dim); font-size: 11px; margin-right: 6px; }
+  #notes { margin: 0; padding-left: 18px; color: var(--dim); line-height: 1.5; }
+  .empty { color: var(--dim); font-style: italic; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fake Chat</h1>
+  <span id="conn">connecting...</span>
+</header>
+<main>
+  <div class="col">
+    <section>
+      <h2>Status</h2>
+      <div class="status">
+        <span class="k">Chat</span><span><i class="dot" id="d-brain"></i><span id="s-brain">-</span></span>
+        <span class="k">Screen</span><span><i class="dot" id="d-screen"></i><span id="s-screen">-</span></span>
+        <span class="k">Voice</span>
+        <span>
+          <i class="dot" id="d-voice"></i><span id="s-voice">-</span>
+          <div class="meter"><div id="level"></div></div>
+        </span>
+      </div>
+      <img id="shot" alt="Last screenshot chat saw">
+    </section>
+
+    <section>
+      <h2>Controls</h2>
+      <div class="row">
+        <button id="pause" class="primary">Pause chat</button>
+        <button id="trigger">Chat now</button>
+        <button id="clear">Clear chat</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span style="color:var(--dim)">Chat speed</span>
+        <div class="seg" id="speed">
+          <button data-v="quiet">Quiet</button><button data-v="normal">Normal</button><button data-v="busy">Busy</button>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <input type="text" id="say" placeholder="Type something to say to chat, then Enter">
+      </div>
+      <p class="hint">Typed lines count as if you said them out loud: handy for testing or when your mic is off.</p>
+    </section>
+
+    <section id="browser-mic" hidden>
+      <h2>Browser mic</h2>
+      <div class="row">
+        <button id="mic" class="primary">Start browser mic</button>
+        <span id="interim" style="color:var(--dim)"></span>
+      </div>
+      <p class="hint">Uses your browser's speech recognition. Works in Chrome or Edge (not inside OBS). Keep this tab open while you stream.</p>
+    </section>
+
+    <section>
+      <h2>Usage this session</h2>
+      <div class="stats">
+        <div class="stat"><b id="c-cost">$0.00</b><span>estimated cost</span></div>
+        <div class="stat"><b id="c-calls">0</b><span>batches written</span></div>
+        <div class="stat"><b id="c-lat">-</b><span>seconds per batch</span></div>
+        <div class="stat"><b id="c-tok">0</b><span>tokens in / out</span></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Add to OBS</h2>
+      <div class="row"><code id="url"></code><button id="copy">Copy</button></div>
+      <p class="hint">
+        Sources &gt; + &gt; Browser. Paste the URL, set width 420 and height 800.
+        Styles: add <code>?theme=clean</code>, <code>bubble</code> or <code>light</code>;
+        <code>&amp;size=22</code> for bigger text; <code>&amp;fade=45</code> to fade old messages.
+      </p>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>Chat</h2>
+      <div id="chat"><span class="empty">Chat will appear here...</span></div>
+    </section>
+    <section>
+      <h2>What chat heard you say</h2>
+      <div id="heard"><span class="empty">Nothing yet. Talk, or type a line on the left.</span></div>
+    </section>
+    <section>
+      <h2>What chat thinks is happening</h2>
+      <ul id="notes"><li class="empty">Nothing yet.</li></ul>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let ws = null, paused = false, voiceEngine = "off", language = "English";
+  const overlayUrl = location.origin + "/overlay";
+  $("url").textContent = overlayUrl;
+  $("copy").onclick = () => navigator.clipboard.writeText(overlayUrl).then(() => { $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy", 1500); });
+
+  const send = (obj) => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
+  const time = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+  function setDot(id, state) { $(id).className = "dot " + state; }
+  function appendLine(box, nodes, limit) {
+    const empty = box.querySelector(".empty"); if (empty) empty.remove();
+    const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+    const div = document.createElement("div"); div.className = "line";
+    for (const n of nodes) div.appendChild(n);
+    box.appendChild(div);
+    while (box.children.length > limit) box.firstElementChild.remove();
+    if (stick) box.scrollTop = box.scrollHeight;
+  }
+  function span(cls, text, color) {
+    const s = document.createElement("span"); if (cls) s.className = cls; s.textContent = text;
+    if (color) s.style.color = color; return s;
+  }
+
+  function onStatus(s) {
+    $("s-brain").textContent = s.brain;
+    const brainBad = /error|can't|rejected|no claude|unknown|denied/i.test(s.brain);
+    setDot("d-brain", s.paused ? "warn" : brainBad ? "bad" : s.mode === "demo" ? "warn" : "ok");
+    $("s-screen").textContent = s.screen;
+    setDot("d-screen", /^(watching|connected)/.test(s.screen) ? "ok" : /^off/.test(s.screen) ? "" : "bad");
+    paused = s.paused;
+    $("pause").textContent = paused ? "Resume chat" : "Pause chat";
+    $("pause").className = paused ? "on" : "primary";
+    for (const b of $("speed").children) b.classList.toggle("sel", b.dataset.v === s.speed);
+    $("c-cost").textContent = "$" + s.cost.toFixed(s.cost < 1 ? 3 : 2);
+    $("c-calls").textContent = s.calls + (s.errors ? ` (${s.errors} failed)` : "");
+    $("c-lat").textContent = s.latency ? s.latency.toFixed(1) : "-";
+    $("c-tok").textContent = `${(s.tokens_in / 1000).toFixed(1)}k / ${(s.tokens_out / 1000).toFixed(1)}k`;
+    const notes = $("notes"); notes.replaceChildren();
+    if (!s.notes.length) notes.appendChild(Object.assign(document.createElement("li"), { className: "empty", textContent: "Nothing yet." }));
+    for (const n of s.notes) notes.appendChild(Object.assign(document.createElement("li"), { textContent: n }));
+    if (s.has_shot) { $("shot").style.display = "block"; $("shot").src = "/api/last-shot.jpg?" + Date.now(); }
+  }
+
+  function connect() {
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=panel");
+    ws.onopen = () => { $("conn").textContent = "connected"; $("chat").replaceChildren(); };
+    ws.onclose = () => { $("conn").textContent = "disconnected: is Fake Chat still running?"; setTimeout(connect, 1500); };
+    ws.onmessage = (e) => {
+      const ev = JSON.parse(e.data);
+      if (ev.type === "chat") {
+        appendLine($("chat"), [span("t", time(ev.t)), span("n", ev.name, ev.color), span("", ": " + ev.text)], 200);
+      } else if (ev.type === "clear") {
+        $("chat").replaceChildren();
+      } else if (ev.type === "status") {
+        onStatus(ev);
+      } else if (ev.type === "transcript") {
+        appendLine($("heard"), [span("t", time(ev.t)), span("", ev.text)], 100);
+      } else if (ev.type === "mic") {
+        $("s-voice").textContent = ev.status;
+        setDot("d-voice", /^listening/.test(ev.status) ? (ev.speaking ? "ok" : "ok") : /loading|starting/.test(ev.status) ? "warn" : "bad");
+        $("level").style.width = Math.round(ev.level * 100) + "%";
+        $("level").style.background = ev.speaking ? "var(--accent)" : "var(--ok)";
+      } else if (ev.type === "hello") {
+        voiceEngine = ev.voice_engine; language = ev.language;
+        $("heard").replaceChildren();
+        if (!ev.transcript.length) $("heard").appendChild(span("empty", "Nothing yet. Talk, or type a line on the left."));
+        for (const t of ev.transcript) appendLine($("heard"), [span("t", time(t.t)), span("", t.text)], 100);
+        $("browser-mic").hidden = voiceEngine !== "browser";
+        if (voiceEngine === "off") { $("s-voice").textContent = "off (type lines below instead)"; setDot("d-voice", ""); }
+        if (voiceEngine === "browser") { $("s-voice").textContent = "browser mic: click Start below"; setDot("d-voice", "warn"); }
+      }
+    };
+  }
+  connect();
+
+  $("pause").onclick = () => send({ type: paused ? "resume" : "pause" });
+  $("trigger").onclick = () => send({ type: "trigger" });
+  $("clear").onclick = () => send({ type: "clear" });
+  for (const b of $("speed").children) b.onclick = () => send({ type: "speed", value: b.dataset.v });
+  $("say").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.value.trim()) { send({ type: "say", text: e.target.value.trim() }); e.target.value = ""; }
+  });
+
+  // ---- Browser speech recognition (voice.engine = "browser") ----
+  const LANGS = { english: "en-US", spanish: "es-ES", french: "fr-FR", german: "de-DE", portuguese: "pt-BR",
+    italian: "it-IT", dutch: "nl-NL", japanese: "ja-JP", korean: "ko-KR", polish: "pl-PL", russian: "ru-RU",
+    turkish: "tr-TR", chinese: "zh-CN" };
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, wantMic = false;
+  $("mic").onclick = () => {
+    if (!SR) { $("interim").textContent = "This browser has no speech recognition. Use Chrome or Edge, or set voice.engine = \"whisper\"."; return; }
+    wantMic = !wantMic;
+    $("mic").textContent = wantMic ? "Stop browser mic" : "Start browser mic";
+    $("mic").className = wantMic ? "on" : "primary";
+    if (wantMic) startRec(); else if (rec) rec.stop();
+  };
+  function startRec() {
+    rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = LANGS[(language || "").toLowerCase()] || "en-US";
+    rec.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) { const t = r[0].transcript.trim(); if (t) send({ type: "speech", text: t }); }
+        else interim += r[0].transcript;
+      }
+      $("interim").textContent = interim;
+      $("level").style.width = interim ? "60%" : "0";
+    };
+    rec.onstart = () => { $("s-voice").textContent = "listening (browser mic)"; setDot("d-voice", "ok"); };
+    rec.onerror = (e) => { $("interim").textContent = "mic error: " + e.error; };
+    rec.onend = () => { if (wantMic) setTimeout(startRec, 300); else { $("s-voice").textContent = "browser mic stopped"; setDot("d-voice", "warn"); } };
+    rec.start();
+  }
+})();
+</script>
+</body>
+</html>

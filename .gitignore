@@ -1,0 +1,6 @@
+# Your personal settings (may contain your OBS password or API key)
+config.toml
+
+.venv/
+__pycache__/
+*.pyc

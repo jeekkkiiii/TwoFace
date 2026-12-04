@@ -1,0 +1,96 @@
+# Fake Chat settings.
+# On first launch this file is copied to config.toml. Edit config.toml, then restart.
+
+[streamer]
+# Your name as chat should call you (leave blank and chat will just say "streamer"/"you").
+name = ""
+# One or two sentences about your stream. Chat uses this to sound like they know you.
+description = "A small, chill variety stream. Mostly games, some chatting."
+# Language chat should type in.
+language = "English"
+
+[claude]
+# Which Claude model writes the chat.
+#   claude-opus-5-5   best reactions, ~US$4-5 per streamed hour at the default speed
+#   claude-sonnet-5-5 ~half the price of Opus
+#   claude-haiku-5-5  much cheaper (a few cents per hour), simpler reactions
+# The control panel shows a running cost estimate while you stream.
+model = "claude-opus-5-5"
+# How hard the model thinks before answering: low is fastest, and chat doesn't need more.
+effort = "low"
+# Leave blank to use `ant auth login` or the ANTHROPIC_API_KEY environment variable.
+# If you paste a key here, never share or upload this file.
+api_key = ""
+
+[chat]
+# How busy chat is: "quiet", "normal" or "busy".
+speed = "normal"
+# Vibe: "wholesome" (all positive), "playful" (light teasing), or "roast" (chat roasts you, still friendly).
+tone = "playful"
+# Seconds between "just watching" batches of messages when you're not talking.
+ambient_interval = 20
+# Chat reacts within a few seconds when you finish a sentence.
+react_to_voice = true
+# Never ask Claude more often than this (seconds). Raise it to save money.
+min_gap = 4
+# Longest message, in characters.
+max_message_chars = 140
+
+[viewers]
+# How many different fake viewers exist.
+count = 30
+# Same number = the same regulars every stream. 0 = new random viewers every launch.
+seed = 7
+# Your own regulars, added on top of the generated ones. Examples:
+# regulars = [
+#   { name = "CaptainNoodle", personality = "longtime regular, calls the streamer 'boss'", badges = ["mod"] },
+#   { name = "pixel_pea", personality = "always asks what song is playing" },
+# ]
+regulars = []
+
+[screen]
+# Where chat "watches" from:
+#   "obs"     what OBS is sending to stream (recommended, needs OBS WebSocket turned on, see below)
+#   "monitor" a screenshot of your monitor
+#   "off"     chat can't see the screen
+mode = "obs"
+# OBS source or scene to watch. Blank = whatever scene is live. Tip: point this at your
+# game/display capture source so chat doesn't read its own messages.
+source = ""
+# Monitor number for mode = "monitor" (1 = main monitor).
+monitor = 1
+# Screenshots are shrunk to this many pixels on the long edge before being sent.
+max_size = 1280
+# Don't resend the picture when the screen hasn't changed (saves money on BRB screens).
+skip_unchanged = true
+
+[obs]
+# OBS > Tools > WebSocket Server Settings: tick "Enable WebSocket server", then copy
+# the port and password from "Show Connect Info".
+host = "localhost"
+port = 4455
+password = ""
+
+[voice]
+# How chat hears you:
+#   "whisper" local speech-to-text on your PC (private, free; downloads a ~150 MB model on first run)
+#   "browser" open the control panel in Chrome or Edge and click "Start browser mic"
+#   "off"     chat doesn't listen (you can still type lines in the control panel)
+engine = "whisper"
+# Microphone name (or part of it) or number. Blank = system default.
+# Run `python -m fakechat --list-mics` to see the names.
+mic = ""
+# Whisper model: tiny.en, base.en, small.en (English only, more accurate as you go right),
+# or tiny, base, small, medium for other languages.
+whisper_model = "base.en"
+# "cpu" works everywhere. "cuda" is faster if you have an NVIDIA GPU with CUDA installed.
+device = "cpu"
+# Raise if chat misses your words, lower if it picks up keyboard/background noise.
+sensitivity = 1.0
+# How long you pause (seconds) before a sentence counts as finished.
+pause_seconds = 0.7
+
+[server]
+# The overlay and control panel are served here. Keep 127.0.0.1 unless OBS runs on another PC.
+host = "127.0.0.1"
+port = 8765

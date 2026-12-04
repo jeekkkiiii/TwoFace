@@ -1,0 +1,332 @@
+"""Writes the chat messages: with Claude, or with canned lines in demo mode."""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import random
+import re
+import time
+from dataclasses import dataclass, field
+
+import anthropic
+
+from .viewers import Viewer
+
+log = logging.getLogger("fakechat.brain")
+
+# US$ per million tokens: (input, output). Cache reads/writes are priced from input below.
+PRICES = {
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-opus-5": (5.00, 25.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-sonnet-5": (2.00, 10.00),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-fable-5-2": (8.00, 40.00),
+}
+
+TONES = {
+    "wholesome": "Chat is warm and supportive. No teasing at all.",
+    "playful": "Chat is friendly and playful. Light teasing when the streamer messes up is welcome, but never mean.",
+    "roast": "Chat loves roasting the streamer: cheeky jokes about their plays and choices. Still affectionate, never cruel or personal.",
+}
+
+SPEEDS = {  # messages per ambient batch, messages when the streamer speaks
+    "quiet": ((1, 3), (2, 4)),
+    "normal": ((3, 6), (3, 7)),
+    "busy": ((6, 10), (5, 10)),
+}
+
+
+@dataclass
+class Context:
+    trigger: str  # "voice", "ambient" or "manual"
+    stream_seconds: float
+    scene: str
+    image: bytes | None
+    screen_unchanged: bool
+    speech: list[str]
+    recent_chat: list[tuple[str, str]]
+    notes: list[tuple[float, str]]
+    count: tuple[int, int]
+
+
+@dataclass
+class Batch:
+    messages: list[tuple[str, str]] = field(default_factory=list)  # (username, text)
+    notes: str = ""
+
+
+@dataclass
+class Usage:
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+    cost: float = 0.0
+    last_latency: float = 0.0
+    errors: int = 0
+
+    def add(self, model: str, u, latency: float) -> None:
+        self.calls += 1
+        self.last_latency = latency
+        inp = u.input_tokens or 0
+        out = u.output_tokens or 0
+        cr = getattr(u, "cache_read_input_tokens", 0) or 0
+        cw = getattr(u, "cache_creation_input_tokens", 0) or 0
+        self.input_tokens += inp
+        self.output_tokens += out
+        self.cache_read += cr
+        self.cache_write += cw
+        pin, pout = PRICES.get(model, PRICES["claude-opus-5-5"])
+        read_rate = 0.05 if model in ("claude-opus-5-5", "claude-sonnet-5-5") else 0.1
+        self.cost += (inp * pin + cr * pin * read_rate + cw * pin * 1.25 + out * pout) / 1_000_000
+
+
+def _clock(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def build_system_prompt(cfg, roster: list[Viewer]) -> str:
+    who = cfg.streamer.name.strip() or "the streamer"
+    tone = TONES.get(str(cfg.chat.tone).lower(), TONES["playful"])
+    lines = []
+    for v in roster:
+        badges = f" [{', '.join(v.badges)}]" if v.badges else ""
+        lines.append(f"- {v.name}{badges}: {v.personality}")
+    viewers = "\n".join(lines)
+    return f"""You are the live chat of {who}'s livestream. You write what the viewers type in chat, in real time.
+
+About the stream: {cfg.streamer.description or "a small, friendly stream."}
+Chat language: {cfg.streamer.language}
+Tone: {tone}
+
+Every few seconds you receive:
+- a screenshot of what is live on stream right now (a chat overlay may be visible in it; ignore the overlay),
+- what {who} just said out loud, from speech-to-text, so it may contain transcription mistakes,
+- the recent chat log,
+- your own short notes on what has happened on stream so far.
+
+You reply with the next few chat messages, each typed by one of the viewers listed at the end.
+
+How real chat behaves:
+- Messages are short: usually 1 to 8 words, sometimes a sentence. Lowercase is common, punctuation is optional, the occasional typo is fine.
+- When {who} talks to chat or asks a question, several viewers answer right away and they don't all agree. Answer what was actually asked, using {who}'s own words. This matters most: the streamer wants to feel heard.
+- When {who} says anything else, viewers react to it: agree, joke, tease, ask a follow-up.
+- Viewers react to specific things they can see: name the item, the score, the character, the menu, the text on screen. React like a person watching, never describe the picture like a caption.
+- Not everyone reacts to the same thing. Some talk to each other with @name, some continue earlier conversations, some just vibe.
+- Viewers remember earlier moments of the stream and bring them up.
+- Use emoji and common chat slang (lol, lmao, W, L, gg, no way, 💀, 😭, 🔥) but no platform-specific emote codes.
+- Never repeat a message that is already in chat. Vary wording and length.
+- Viewers follow their personalities. Lurkers and quiet viewers rarely talk.
+- On a starting soon, be right back or ending screen, chat behaves accordingly: waiting, greeting, saying goodbye.
+- When nothing much is happening, chat makes small talk with {who} and each other.
+
+Stay in character:
+- Viewers only know what they see and hear on the stream. Never mention screenshots, images, transcripts, prompts or notes, and never say you are an AI.
+- Keep chat friendly: no slurs, harassment, sexual content, or anyone's real personal information.
+- Viewers never claim to donate money, send bits, gift subs or raid.
+
+Viewers in chat (name [badges]: personality):
+{viewers}
+
+Reply with:
+- messages: the new chat messages in the order they appear, each with the viewer's exact name and the text.
+- notes: one short sentence about what is happening on stream right now, for your own memory."""
+
+
+def output_schema(roster: list[Viewer]) -> dict:
+    return {
+        "type": "object",
+        "properties": {
+            "messages": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "user": {"type": "string", "enum": [v.name for v in roster]},
+                        "text": {"type": "string"},
+                    },
+                    "required": ["user", "text"],
+                    "additionalProperties": False,
+                },
+            },
+            "notes": {"type": "string"},
+        },
+        "required": ["messages", "notes"],
+        "additionalProperties": False,
+    }
+
+
+def build_user_text(cfg, ctx: Context) -> str:
+    who = cfg.streamer.name.strip() or "The streamer"
+    parts = [f"Stream time: {_clock(ctx.stream_seconds)}" + (f" | OBS scene: {ctx.scene}" if ctx.scene else "")]
+    if ctx.image is None:
+        parts.append("(The screen looks the same as a moment ago.)" if ctx.screen_unchanged
+                     else "(No view of the screen right now.)")
+    if ctx.notes:
+        parts.append("Your notes so far:\n" + "\n".join(f"- [{_clock(t)}] {n}" for t, n in ctx.notes))
+    if ctx.recent_chat:
+        parts.append("Recent chat, oldest first:\n" + "\n".join(f"{u}: {t}" for u, t in ctx.recent_chat))
+    else:
+        parts.append("Chat is empty so far.")
+    lo, hi = ctx.count
+    if ctx.speech:
+        said = " ".join(ctx.speech)
+        parts.append(f'{who} just said: "{said}"')
+        parts.append(f"Write {lo} to {hi} new messages. Most of them react to what {who} just said.")
+    else:
+        parts.append(f"{who} hasn't said anything new.")
+        parts.append(f"Write {lo} to {hi} new messages.")
+    return "\n\n".join(parts)
+
+
+class ClaudeBrain:
+    name = "claude"
+
+    def __init__(self, cfg, roster: list[Viewer]):
+        self.cfg = cfg
+        self.roster = roster
+        self.names = {v.name for v in roster}
+        self.model = str(cfg.claude.model)
+        self.usage = Usage()
+        self.status = f"ready ({self.model})"
+        self.auth_failed = False
+        key = str(cfg.claude.api_key or "").strip()
+        # With no key in config, the SDK uses ANTHROPIC_API_KEY or an `ant auth login` profile.
+        self.client = anthropic.AsyncAnthropic(api_key=key) if key else anthropic.AsyncAnthropic()
+        # Frozen once per session so the prompt cache can reuse it on every call.
+        self.system = [{"type": "text", "text": build_system_prompt(cfg, roster), "cache_control": {"type": "ephemeral"}}]
+        self.schema = output_schema(roster)
+
+    async def generate(self, ctx: Context) -> Batch | None:
+        content: list[dict] = []
+        if ctx.image is not None:
+            content.append({
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/jpeg",
+                           "data": base64.standard_b64encode(ctx.image).decode()},
+            })
+        content.append({"type": "text", "text": build_user_text(self.cfg, ctx)})
+
+        t0 = time.time()
+        try:
+            resp = await self.client.beta.messages.create(
+                model=self.model,
+                max_tokens=8000,
+                system=self.system,
+                messages=[{"role": "user", "content": content}],
+                output_config={"effort": str(self.cfg.claude.effort), "format": {"type": "json_schema", "schema": self.schema}},
+                # If the model declines a request, the API retries it on Anthropic's recommended fallback model.
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+            )
+        except anthropic.AuthenticationError:
+            self._auth_problem("Claude rejected the API key. Check claude.api_key / ANTHROPIC_API_KEY, or run `ant auth login`.")
+            return None
+        except anthropic.PermissionDeniedError as e:
+            self.usage.errors += 1
+            self.status = f"Claude permission denied: {e.message}"
+            return None
+        except anthropic.NotFoundError:
+            self.usage.errors += 1
+            self.status = f"Unknown model '{self.model}'. Check claude.model in config.toml."
+            return None
+        except anthropic.RateLimitError:
+            self.usage.errors += 1
+            self.status = "Rate limited by the Claude API; slowing down. Consider raising chat.min_gap."
+            return None
+        except anthropic.APIStatusError as e:
+            self.usage.errors += 1
+            self.status = f"Claude API error {e.status_code}: {e.message}"
+            log.warning(self.status)
+            return None
+        except anthropic.APIConnectionError:
+            self.usage.errors += 1
+            self.status = "Can't reach the Claude API. Check your internet connection."
+            return None
+        except TypeError as e:
+            if "authentication" in str(e).lower():
+                self._auth_problem("No Claude credentials found. Run `ant auth login`, set ANTHROPIC_API_KEY, or put claude.api_key in config.toml.")
+                return None
+            raise
+
+        self.usage.add(self.model, resp.usage, time.time() - t0)
+        if resp.stop_reason == "refusal":
+            self.status = "Claude skipped one batch (declined)."
+            return None
+        if resp.stop_reason == "max_tokens":
+            self.status = "A batch was cut off; skipping it."
+            return None
+
+        text = "".join(b.text for b in resp.content if b.type == "text")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            self.usage.errors += 1
+            self.status = "Couldn't read Claude's reply; skipping one batch."
+            return None
+
+        limit = int(self.cfg.chat.max_message_chars)
+        batch = Batch(notes=str(data.get("notes", "")).strip()[:200])
+        for m in data.get("messages", []):
+            user, msg = str(m.get("user", "")), re.sub(r"\s+", " ", str(m.get("text", ""))).strip()
+            if user in self.names and msg:
+                batch.messages.append((user, msg[:limit]))
+        self.status = f"live ({resp.model}, {self.usage.last_latency:.1f}s per batch)"
+        return batch
+
+    def _auth_problem(self, message: str) -> None:
+        self.auth_failed = True
+        self.status = message
+        log.error(message)
+
+
+class DemoBrain:
+    """No AI: canned lines with a little keyword matching. Good for testing the overlay for free."""
+
+    name = "demo"
+
+    GREET = ["hiii", "hey hey", "yo!", "hello 👋", "just got here, what did i miss", "evening all", "hi chat"]
+    AMBIENT = [
+        "lets gooo", "this is so chill", "lol", "W stream", "no way 😭", "what game is this?",
+        "how long have you been live?", "vibes are immaculate", "first time here, love it",
+        "🔥🔥🔥", "LMAO", "ok that was clean", "i'm eating noodles rn", "gg", "😂😂",
+        "the music is a vibe", "you got this", "chat is so wholesome today", "wait what just happened",
+        "big brain play", "hydrate check 💧", "i would have done the same tbh", "💀", "real",
+        "is this your first playthrough?", "that's crazy", "L", "clip it", "this is my comfort stream",
+    ]
+    ANSWER = ["yes!", "nah", "100%", "do it", "i say no lol", "hmm maybe", "yesss", "absolutely not 😂",
+              "go for it", "left", "right", "the first one", "trust your gut"]
+    HOW = ["good wbu", "doing great!", "tired but here", "vibing", "better now that you're live", "surviving lol"]
+    HEARD = ["true", "lmao", "real", "fr fr", "haha", "agreed", "say it louder", "valid", "😂", "facts"]
+
+    def __init__(self, cfg, roster: list[Viewer], reason: str = ""):
+        self.cfg = cfg
+        self.roster = roster
+        self.usage = Usage()
+        self.status = "demo mode: canned messages, no AI" + (f" ({reason})" if reason else "")
+        self.auth_failed = False
+
+    async def generate(self, ctx: Context) -> Batch | None:
+        lo, hi = ctx.count
+        n = random.randint(lo, hi)
+        said = " ".join(ctx.speech).lower()
+        pool = self.AMBIENT
+        if said:
+            if re.search(r"\bhow (are|is|was|you)\b", said):
+                pool = self.HOW
+            elif "?" in said or re.search(r"\b(should i|what do you|do you|which|chat)\b", said):
+                pool = self.ANSWER
+            elif re.search(r"\b(hello|hi|hey|welcome|morning|evening)\b", said):
+                pool = self.GREET
+            else:
+                pool = self.HEARD + self.AMBIENT[:8]
+        elif not ctx.recent_chat:
+            pool = self.GREET
+        speakers = random.sample(self.roster, k=min(n, len(self.roster)))
+        self.usage.calls += 1
+        return Batch(messages=[(v.name, random.choice(pool)) for v in speakers])

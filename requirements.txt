@@ -1,0 +1,13 @@
+# Core
+anthropic>=2.17
+aiohttp>=3.9
+Pillow>=10.0
+
+# Watching the screen
+obsws-python>=1.7
+mss>=9.0
+
+# Listening to your voice (local Whisper speech-to-text)
+numpy>=1.26
+sounddevice>=0.4.6
+faster-whisper>=1.1
