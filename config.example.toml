@@ -56,10 +56,16 @@ glaze = false
 ambient_interval = 45
 # Chat reacts when you talk.
 react_to_voice = true
-# When you ask chat something, greet or thank them, or say "chat", they answer this many seconds
-# after their last batch (at the soonest). Never ask Claude more often than this.
+# Chat only answers you when you talk to them: say "chat", "you guys", "everyone", ask "what do you
+# think?", or greet or thank them. They answer this many seconds after their last batch (at the
+# soonest). Never ask Claude more often than this.
 min_gap = 5
-# Everything else you say is gathered up and answered in one batch at most this often (seconds).
+# After you talk to chat, for this many seconds your next lines are follow-ups ("no? okay",
+# "really?", "you think so?") and chat answers those too. Each question or "you" keeps the
+# conversation going; once it ends, chat goes back to just watching. 0 = no follow-ups.
+follow_up = 20
+# Everything else you say (thinking out loud, talking to the game or friends) chat doesn't answer:
+# they react to it like viewers watching a video, at most this often (seconds).
 # Real chat runs a few seconds behind the stream anyway. Lower = snappier, but more usage.
 talk_gap = 12
 # Longest message, in characters.

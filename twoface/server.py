@@ -151,7 +151,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
                 "type": "hello",
                 "voice_engine": str(cfg.voice.engine).lower(),
                 "language": str(cfg.streamer.language),
-                "transcript": [{"t": t, "text": x, "source": src} for t, x, src in d.transcript],
+                "transcript": [{"t": t, "text": x, "source": src, "to_chat": c} for t, x, src, c in d.transcript],
                 "port": int(cfg.server.port),
                 "moods": {name: about for name, (about, _, _) in MOODS.items()},
                 "log": list(hub.log),

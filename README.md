@@ -129,7 +129,8 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `chat.when_stopped` | While stopped: `canned` (free pre-written lines) or `silent`. |
 | `chat.only_when_live` | `true`: chat stays quiet, and uses nothing, unless OBS is streaming or recording. Default `false`. |
 | `chat.ambient_interval` | Seconds between batches while you're quiet (default 45). Each batch is spread over that time. |
-| `chat.talk_gap` | While you talk, chat answers your questions within seconds and everything else at most every this many seconds (default 12). |
+| `chat.talk_gap` | When you talk but not to chat, chat reacts to it like viewers watching a video, at most every this many seconds (default 12). Things you say to chat are answered within seconds. |
+| `chat.follow_up` | After you talk to chat, how many seconds your next lines still count as talking to them, so follow-ups like "no? okay" get answered (default 20). `0` = only lines that name chat. |
 | `screen.max_size` | Screenshot size sent to Claude (default 1024). `1280` for tiny on-screen text, `768` to save more. |
 | `screen.ambient_max_size` | A smaller screenshot for batches where chat is just watching (default 512). Replies to what you say still use `max_size`. |
 | `server.host` | Keep `127.0.0.1`. Set `0.0.0.0` only if OBS runs on another PC: every URL then needs the access token TwoFace prints when it starts (`?token=...`, also saved in `access_token.txt`). |
@@ -147,7 +148,7 @@ Example: `http://localhost:8765/overlay?theme=bubble&size=20&fade=60`
 
 ## Usage and costs
 
-TwoFace asks Claude for a batch of messages about every 45 seconds while you're quiet. When you talk, chat answers questions and greetings within a few seconds, and gathers up everything else you say into one batch about every 12 seconds. That's roughly 80–300 requests per hour, depending on how much you talk. It's set up to use as little of your plan as it can without making chat worse:
+TwoFace asks Claude for a batch of messages about every 45 seconds while you're quiet. When you talk to chat, they answer within a few seconds; everything else you say is gathered up into one batch of reactions about every 12 seconds. That's roughly 80–300 requests per hour, depending on how much you talk. It's set up to use as little of your plan as it can without making chat worse:
 
 - **Screenshots only when they add something.** A 1024-pixel screenshot goes with each "just watching" batch. While you're talking, chat reuses what it saw a few seconds ago unless the scene changes or you say something like "look at this". A screen that hasn't changed is never sent again.
 - **Bigger, rarer batches.** Each batch writes enough messages for the next 45 seconds, with reactions to the screen first, so chat is just as busy with a third fewer requests.
@@ -187,7 +188,7 @@ The control panel shows how many batches chat has written, and what they would h
 ## Tips
 
 - **Chat seeing itself:** if the chat overlay is in the scene chat watches, it can see its own messages. It's told to ignore them, but setting `screen.source` to your game or display capture source is cleaner.
-- **Talk to chat.** Questions get the best reactions: "chat, should I buy this?", "what do we name him?".
+- **Talk to chat.** Chat only answers you when you talk to them: say "chat", "you guys" or "everyone", ask "what do you think?", or greet or thank them ("chat, should I buy this?"). For the next 20 seconds your follow-ups count too ("no? okay", "really?"). Everything else you say, chat treats like viewers watching a video: they react to it, laugh or tease, but don't answer. The control panel tags each line chat took as said to them with **TO CHAT**.
 - **PC sound:** good for story games, watch-alongs and streaming with friends. It uses the same free local speech-to-text as your mic, so it costs nothing extra, but it uses more CPU while it's on, and a few more Claude tokens when there's talking to react to. Music and game noise without talking are mostly skipped. Songs with lyrics get heard too, so switch it off for music streams.
 - **Starting soon / BRB screens:** name your OBS scenes clearly ("Starting Soon", "BRB"). Chat sees the scene name and acts like it.
 - **Being upfront:** if real viewers start showing up, consider letting them know the chat box is AI, for example with `&header=AI chat`. Real viewers may try to talk to the fake ones, and some platforms have rules about faked engagement.

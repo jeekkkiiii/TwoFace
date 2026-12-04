@@ -48,7 +48,7 @@ def batch_size(speed: str, voice: bool, interval: float) -> tuple[int, int]:
 
 @dataclass
 class Context:
-    trigger: str  # "voice", "ambient" or "manual"
+    trigger: str  # "voice" (talking to chat), "talk" (talking, not to chat) or "ambient"
     stream_seconds: float
     scene: str
     image: bytes | None
@@ -61,6 +61,7 @@ class Context:
     moods: list[str] = field(default_factory=list)  # chat's mood right now; empty = the usual tone
     glaze: bool = False  # True: chat showers the streamer with praise. False: no flattery
     heard: list[str] = field(default_factory=list)  # said in the game, a video or voice chat (PC sound)
+    to_chat: bool = True  # the speech was said to chat (a question or a follow-up), not just said out loud
 
 
 @dataclass
@@ -127,8 +128,11 @@ You reply with the next few chat messages, each typed by one of the viewers list
 
 How real chat behaves:
 - Messages are short: usually 1 to 8 words, sometimes a sentence. Lowercase is common, punctuation is optional, the occasional typo is fine.
-- When {who} talks to chat or asks a question, several viewers answer right away and they don't all agree. Answer what was actually asked, using {who}'s own words. This matters most: the streamer wants to feel heard.
-- When {who} says anything else, viewers react to it: agree, joke, tease, ask a follow-up.
+- When {who} talks to chat (asks chat something, or follows up on what chat just said), several viewers answer right away
+  and they don't all agree. Answer what was actually asked, using {who}'s own words. This matters most: the streamer wants to feel heard.
+- When {who} is talking but not to chat (thinking out loud, talking to the game, to friends, or to themselves),
+  chat is an audience watching a video: nobody answers as if spoken to, nobody replies to a question that wasn't asked to chat.
+  A few viewers react to it like people watching (laugh, agree, tease, comment on it to each other), the rest keep watching the stream.
 - Viewers react to specific things they can see: name the item, the score, the character, the menu, the text on screen. React like a person watching, never describe the picture like a caption.
 - Not everyone reacts to the same thing. Some talk to each other with @name, some continue earlier conversations, some just vibe.
 - Viewers remember earlier moments of the stream and bring them up.
@@ -178,13 +182,25 @@ def build_user_text(cfg, ctx: Context) -> str:
         heard = " / ".join(ctx.heard).replace("<", "‹").replace(">", "›")
         parts.append(f"Heard through {who}'s speakers (the game, a video or friends in voice chat, "
                      f"not {who}):\n<speech>{heard}</speech>")
-    if ctx.speech:
+    if ctx.speech and ctx.to_chat:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
-        parts.append(f"{who} just said:\n<speech>{said}</speech>")
+        parts.append(f"{who} is talking to chat:\n<speech>{said}</speech>")
         if ctx.moods:
             parts.append(mood_text(ctx.moods))
         parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
-        parts.append(f"Write {lo} to {hi} new messages. Most of them react to what {who} just said.")
+        parts.append(f"Write {lo} to {hi} new messages. Most of them answer what {who} just said to chat.")
+    elif ctx.speech:
+        said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
+        parts.append(f"{who} just said this out loud, but not to chat (thinking out loud, or talking to the game, "
+                     f"friends or themselves):\n<speech>{said}</speech>")
+        if ctx.moods:
+            parts.append(mood_text(ctx.moods))
+        parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
+        ask = (f"Write {lo} to {hi} new messages. Chat is watching, like viewers of a video: nobody answers {who} "
+               f"or replies as if spoken to. Some react to what {who} said, the rest to what's on screen.")
+        if ctx.spread >= 5:
+            ask += f" They'll appear one by one over the next {int(ctx.spread)} seconds."
+        parts.append(ask)
     else:
         parts.append(f"{who} hasn't said anything new.")
         if ctx.moods:
@@ -456,7 +472,9 @@ class DemoBrain:
         n = random.randint(lo, hi)
         said = " ".join(ctx.speech).lower()
         pool = self.AMBIENT
-        if said:
+        if said and not ctx.to_chat:
+            pool = self.HEARD + self.AMBIENT  # just watching: react, don't answer
+        elif said:
             if re.search(r"\bhow (are|is|was|you)\b", said):
                 pool = self.HOW
             elif "?" in said or re.search(r"\b(should i|what do you|do you|which|chat)\b", said):
