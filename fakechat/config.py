@@ -14,13 +14,13 @@ EXAMPLE = ROOT / "config.example.toml"
 
 DEFAULTS: dict[str, Any] = {
     "streamer": {"name": "", "description": "", "language": "English"},
-    "claude": {"model": "claude-opus-5-5", "effort": "low", "api_key": ""},
+    "claude": {"connection": "subscription", "model": "claude-opus-5-5", "effort": "low", "api_key": "", "cli_path": ""},
     "chat": {
         "speed": "normal",
         "tone": "playful",
-        "ambient_interval": 20,
+        "ambient_interval": 30,
         "react_to_voice": True,
-        "min_gap": 4,
+        "min_gap": 5,
         "max_message_chars": 140,
     },
     "viewers": {"count": 30, "seed": 7, "regulars": []},

@@ -121,7 +121,7 @@
     <section>
       <h2>Usage this session</h2>
       <div class="stats">
-        <div class="stat"><b id="c-cost">$0.00</b><span>estimated cost</span></div>
+        <div class="stat"><b id="c-cost">$0.00</b><span id="c-cost-label">estimated cost</span></div>
         <div class="stat"><b id="c-calls">0</b><span>batches written</span></div>
         <div class="stat"><b id="c-lat">-</b><span>seconds per batch</span></div>
         <div class="stat"><b id="c-tok">0</b><span>tokens in / out</span></div>
@@ -183,7 +183,7 @@
 
   function onStatus(s) {
     $("s-brain").textContent = s.brain;
-    const brainBad = /error|can't|rejected|no claude|unknown|denied/i.test(s.brain);
+    const brainBad = /error|can't|rejected|no claude|unknown|denied|isn't|limit/i.test(s.brain);
     setDot("d-brain", s.paused ? "warn" : brainBad ? "bad" : s.mode === "demo" ? "warn" : "ok");
     $("s-screen").textContent = s.screen;
     setDot("d-screen", /^(watching|connected)/.test(s.screen) ? "ok" : /^off/.test(s.screen) ? "" : "bad");
@@ -191,7 +191,17 @@
     $("pause").textContent = paused ? "Resume chat" : "Pause chat";
     $("pause").className = paused ? "on" : "primary";
     for (const b of $("speed").children) b.classList.toggle("sel", b.dataset.v === s.speed);
-    $("c-cost").textContent = "$" + s.cost.toFixed(s.cost < 1 ? 3 : 2);
+    const dollars = "$" + s.cost.toFixed(s.cost < 1 ? 3 : 2);
+    if (s.billing === "subscription") {
+      $("c-cost").textContent = "Your plan";
+      $("c-cost-label").textContent = `no extra charge (≈${dollars} at API prices)`;
+    } else if (s.billing === "demo") {
+      $("c-cost").textContent = "Free";
+      $("c-cost-label").textContent = "demo mode";
+    } else {
+      $("c-cost").textContent = dollars;
+      $("c-cost-label").textContent = "estimated cost";
+    }
     $("c-calls").textContent = s.calls + (s.errors ? ` (${s.errors} failed)` : "");
     $("c-lat").textContent = s.latency ? s.latency.toFixed(1) : "-";
     $("c-tok").textContent = `${(s.tokens_in / 1000).toFixed(1)}k / ${(s.tokens_out / 1000).toFixed(1)}k`;

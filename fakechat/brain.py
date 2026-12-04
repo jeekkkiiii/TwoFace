@@ -133,8 +133,9 @@ Stay in character:
 Viewers in chat (name [badges]: personality):
 {viewers}
 
-Reply with:
-- messages: the new chat messages in the order they appear, each with the viewer's exact name and the text.
+Reply with only a JSON object, no other text:
+{{"messages": [{{"user": "<a viewer's exact name>", "text": "<what they type>"}}], "notes": "<one short sentence>"}}
+- messages: the new chat messages in the order they appear.
 - notes: one short sentence about what is happening on stream right now, for your own memory."""
 
 
@@ -184,8 +185,45 @@ def build_user_text(cfg, ctx: Context) -> str:
     return "\n\n".join(parts)
 
 
+def user_content(cfg, ctx: Context) -> list[dict]:
+    content: list[dict] = []
+    if ctx.image is not None:
+        content.append({
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/jpeg",
+                       "data": base64.standard_b64encode(ctx.image).decode()},
+        })
+    content.append({"type": "text", "text": build_user_text(cfg, ctx)})
+    return content
+
+
+def parse_reply(text: str, names: set[str], limit: int) -> Batch | None:
+    """Reads the JSON reply. Tolerates code fences or stray text around the object."""
+    text = text.strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = json.loads(text[start:end + 1])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    batch = Batch(notes=str(data.get("notes", "")).strip()[:200])
+    for m in data.get("messages") or []:
+        if not isinstance(m, dict):
+            continue
+        user, msg = str(m.get("user", "")), re.sub(r"\s+", " ", str(m.get("text", ""))).strip()
+        if user in names and msg:
+            batch.messages.append((user, msg[:limit]))
+    return batch
+
+
 class ClaudeBrain:
+    """Calls the Claude API directly. Billed to a Claude Console account."""
+
     name = "claude"
+    billing = "api"
 
     def __init__(self, cfg, roster: list[Viewer]):
         self.cfg = cfg
@@ -203,15 +241,7 @@ class ClaudeBrain:
         self.schema = output_schema(roster)
 
     async def generate(self, ctx: Context) -> Batch | None:
-        content: list[dict] = []
-        if ctx.image is not None:
-            content.append({
-                "type": "image",
-                "source": {"type": "base64", "media_type": "image/jpeg",
-                           "data": base64.standard_b64encode(ctx.image).decode()},
-            })
-        content.append({"type": "text", "text": build_user_text(self.cfg, ctx)})
-
+        content = user_content(self.cfg, ctx)
         t0 = time.time()
         try:
             resp = await self.client.beta.messages.create(
@@ -263,19 +293,11 @@ class ClaudeBrain:
             return None
 
         text = "".join(b.text for b in resp.content if b.type == "text")
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError:
+        batch = parse_reply(text, self.names, int(self.cfg.chat.max_message_chars))
+        if batch is None:
             self.usage.errors += 1
             self.status = "Couldn't read Claude's reply; skipping one batch."
             return None
-
-        limit = int(self.cfg.chat.max_message_chars)
-        batch = Batch(notes=str(data.get("notes", "")).strip()[:200])
-        for m in data.get("messages", []):
-            user, msg = str(m.get("user", "")), re.sub(r"\s+", " ", str(m.get("text", ""))).strip()
-            if user in self.names and msg:
-                batch.messages.append((user, msg[:limit]))
         self.status = f"live ({resp.model}, {self.usage.last_latency:.1f}s per batch)"
         return batch
 
@@ -289,6 +311,7 @@ class DemoBrain:
     """No AI: canned lines with a little keyword matching. Good for testing the overlay for free."""
 
     name = "demo"
+    billing = "demo"
 
     GREET = ["hiii", "hey hey", "yo!", "hello 👋", "just got here, what did i miss", "evening all", "hi chat"]
     AMBIENT = [

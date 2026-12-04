@@ -25,7 +25,7 @@ It's handy for practising talking on stream, for keeping your energy up when nob
 
 - **OBS Studio 28 or newer** (it has the WebSocket server built in).
 - **Python 3.11 or newer**: [python.org/downloads](https://www.python.org/downloads/). On Windows, tick **"Add python.exe to PATH"** in the installer.
-- **A Claude API account** to write the messages (see [Costs](#costs)). Want to try it for free first? Use [demo mode](#try-it-free-first).
+- **A Claude Pro, Max or Ultra subscription** with **Claude Code** installed (see step 2), or a Claude API account instead. Want to try it for free first? Use [demo mode](#try-it-free-first).
 - Headphones are best, so the mic doesn't pick up game audio and think it's you talking.
 
 ## Setup
@@ -34,14 +34,27 @@ It's handy for practising talking on stream, for keeping your energy up when nob
 
 Click **Code → Download ZIP** on GitHub and unzip it somewhere, for example `Documents\FakeChat`.
 
-### 2. Connect it to Claude
+### 2. Connect it to your Claude subscription
 
-Pick one:
+Fake Chat uses your own Claude plan through **Claude Code**, Anthropic's command-line app. You sign in to Claude Code yourself, and Fake Chat runs it in the background. Fake Chat never sees or stores your login.
 
-- **Sign in:** install the `ant` command ([Windows zip](https://github.com/anthropics/anthropic-cli/releases), or `brew install anthropics/tap/ant` on Mac), then run `ant auth login` and approve in your browser.
-- **API key:** create a key at [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) and paste it into `config.toml` (it's created on first launch) under `[claude]` as `api_key = "..."`. You can also set it as the `ANTHROPIC_API_KEY` environment variable.
+1. Install Claude Code:
+   - **Windows** (PowerShell): `irm https://claude.ai/install.ps1 | iex`
+   - **Mac/Linux**: `curl -fsSL https://claude.ai/install.sh | bash`
+2. Open a **new** terminal, type `claude` and press Enter, then sign in with your Claude account in the browser window that opens. You can close Claude Code afterwards.
 
-This is a Claude Console account, separate from a claude.ai subscription, and it's billed on its own. Some claude.ai plans include monthly API credits you can claim in claude.ai under Settings → Billing.
+That's it: `config.toml` uses `connection = "subscription"` by default.
+
+What you should know:
+- **It uses your plan's usage limits.** Fake Chat's messages come out of the same allowance as your Claude chats and Claude Code. A long stream can use a lot of it (see [Usage](#usage-and-costs)). If you hit the limit mid-stream, chat switches to canned lines and tries Claude again every 10 minutes.
+- **It's for you only.** Anthropic's terms allow signing in to Claude Code with your own subscription. Don't share your Claude login or run this for other people on your plan.
+- Fake Chat starts Claude Code with no tools, no plugins and no project files, and doesn't save these runs in your Claude Code history.
+
+<details>
+<summary>Using a Claude API account instead</summary>
+
+Set `connection = "api"` in `config.toml`. Then either sign in with `ant auth login` (install `ant` from its [releases page](https://github.com/anthropics/anthropic-cli/releases), or `brew install anthropics/tap/ant` on Mac), or create a key at [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) and put it in `config.toml` as `api_key = "..."`. API usage is billed per use to your Console account, separately from any subscription.
+</details>
 
 ### 3. Turn on OBS's WebSocket
 
@@ -97,7 +110,8 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `screen.source` | Point chat at one OBS source (like your Game Capture) instead of the whole scene. |
 | `voice.engine` | `whisper` (local, private), `browser` (Chrome/Edge speech recognition, nothing to download) or `off`. |
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
-| `claude.model` | Which Claude model writes chat (see [Costs](#costs)). |
+| `claude.model` | Which Claude model writes chat (see [Usage](#usage-and-costs)). |
+| `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
 
 **Overlay styles** go at the end of the Browser Source URL:
 
@@ -109,16 +123,20 @@ Everything is in `config.toml`, with comments. The most useful settings:
 
 Example: `http://localhost:8765/overlay?theme=bubble&size=20&fade=60`
 
-## Costs
+## Usage and costs
 
-Fake Chat sends Claude a small screenshot and the latest chat every ~20 seconds, plus once more each time you finish a sentence. With the default model (`claude-opus-5-5`) that's roughly **US$4–5 per hour** of streaming. To spend less:
+Fake Chat asks Claude for new messages every ~30 seconds, plus once each time you finish a sentence. That's roughly 150–250 requests per hour of streaming, each with a small screenshot.
 
-- `claude.model = "claude-haiku-5-5"`: a few cents per hour, though reactions are simpler.
-- `claude.model = "claude-sonnet-5-5"`: in between.
-- Raise `chat.ambient_interval` and `chat.min_gap` so chat talks less often.
+**With your subscription** (the default) there's no extra bill, but it uses your plan's usage limits, which you share with your Claude chats and Claude Code. How far a plan goes depends on the plan and the model. Max and Ultra plans go much further than Pro. To make it last longer:
+
+- `claude.model = "sonnet"` or `"haiku"` uses less of your limit than Opus. Haiku's reactions are simpler.
+- Raise `chat.ambient_interval` (say to `45` or `60`) so chat talks less often when you're quiet.
 - Pause chat from the control panel when you're away. Nothing is sent while it's paused.
+- The same screenshot is never re-sent when your screen hasn't changed (BRB screens, menus).
 
-The control panel shows a running estimate of what you've spent. Your Claude Console usage page has the exact numbers.
+The control panel shows how many batches chat has written, and what they would have cost at API prices, so you get a feel for how much you're using.
+
+**With an API account** (`connection = "api"`), the default Opus model costs roughly **US$3–4 per hour**, Sonnet about half that, and Haiku a few cents. The panel shows a running estimate. Your Claude Console usage page has the exact numbers.
 
 ## Tips
 
@@ -132,8 +150,11 @@ The control panel shows a running estimate of what you've spent. Your Claude Con
 | Problem | Fix |
 | --- | --- |
 | Panel says "can't reach OBS" | OBS must be open, with Tools → WebSocket Server Settings → Enable ticked, and the port and password in `config.toml` must match. Restart Fake Chat after changing the config. |
-| Panel says "No Claude credentials found" | Do [step 2](#2-connect-it-to-claude). Chat runs in demo mode until then. |
-| "Your credit balance is too low" | Add credits in the Claude Console under Billing. |
+| Panel says "Claude Code isn't installed" | Do [step 2](#2-connect-it-to-your-claude-subscription), then open a **new** terminal (or restart your PC) and start Fake Chat again. If it still can't find it, put the full path to `claude.exe` in `claude.cli_path`. |
+| Panel says "isn't signed in" | Run `claude` in a terminal, sign in (or type `/login`), then restart Fake Chat. Chat runs in demo mode until then. |
+| Panel says the usage limit is reached | Your plan's limit for now is used up. Chat uses canned lines and retries every 10 minutes. Switch to a lighter model or slow chat down next time. |
+| Panel says your plan can't use a model | Set `claude.model = "sonnet"` in `config.toml`. |
+| (API account) "No Claude credentials found" or "credit balance is too low" | Sign in with `ant auth login` or set `api_key`, and add credits in the Claude Console under Billing. |
 | Chat doesn't hear me | Check the level meter in the panel while you talk. Pick the right mic with `voice.mic`, or raise `voice.sensitivity` (try `1.5`–`2`). |
 | Chat reacts to my keyboard or game sound | Lower `voice.sensitivity` (try `0.7`) and use headphones. |
 | The overlay is blank in OBS | Is Fake Chat still running? Right-click the Browser Source → Refresh. |
@@ -146,7 +167,8 @@ The control panel shows a running estimate of what you've spent. Your Claude Con
 fakechat/
   __main__.py    starts everything
   director.py    decides when chat talks and spaces messages out like real typing
-  brain.py       the Claude prompt and the demo-mode lines
+  brain.py       the Claude prompt, the API connection, and the demo-mode lines
+  subscription.py  the subscription connection (runs Claude Code)
   viewers.py     generates the viewers (names, colours, badges, personalities)
   screen.py      screenshots from OBS or a monitor
   voice.py       mic → sentences → text with faster-whisper

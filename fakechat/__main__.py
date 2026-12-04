@@ -37,7 +37,15 @@ async def amain(args) -> None:
         cfg.server.port = args.port
 
     roster = build_roster(int(cfg.viewers.count), int(cfg.viewers.seed), cfg.viewers.regulars)
-    brain = DemoBrain(cfg, roster) if args.demo else ClaudeBrain(cfg, roster)
+    connection = str(cfg.claude.connection).lower()
+    if args.demo:
+        brain = DemoBrain(cfg, roster)
+    elif connection == "api":
+        brain = ClaudeBrain(cfg, roster)
+    else:
+        from .subscription import SubscriptionBrain
+
+        brain = SubscriptionBrain(cfg, roster)
     grabber = make_grabber(cfg)
     hub = Hub()
     director = Director(cfg, roster, brain, grabber, hub)
@@ -67,7 +75,7 @@ async def amain(args) -> None:
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
     print(f"""
   Fake Chat is running  (settings: {cfg_path})
-  Chat brain : {"demo (canned messages)" if args.demo else cfg.claude.model}
+  Chat brain : {"demo (canned messages)" if args.demo else f"{cfg.claude.model} via " + ("API key" if connection == "api" else "your Claude subscription (Claude Code)")}
   Viewers    : {len(roster)}
   Screen     : {cfg.screen.mode}
   Voice      : {engine}

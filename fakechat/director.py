@@ -22,6 +22,7 @@ class Director:
         self.roster = {v.name: v for v in roster}
         self.roster_list = roster
         self.brain = brain
+        self._filler = DemoBrain(cfg, roster)  # stands in while your plan's usage limit resets
         self.grabber = grabber
         self.hub = hub
         self.started = time.time()
@@ -133,6 +134,8 @@ class Director:
             self.brain = DemoBrain(self.cfg, self.roster_list, reason="Claude not signed in")
             self.brain.status = f"demo mode. {reason}"
             batch = await self.brain.generate(ctx)
+        if batch is None and getattr(self.brain, "cooling_down", False):
+            batch = await self._filler.generate(ctx)
         if not batch:
             return
         if batch.notes:
@@ -196,6 +199,7 @@ class Director:
             "type": "status",
             "brain": self.brain.status,
             "mode": self.brain.name,
+            "billing": getattr(self.brain, "billing", "api"),
             "screen": self.grabber.status,
             "paused": self.paused,
             "speed": self.speed,

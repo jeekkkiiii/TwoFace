@@ -10,17 +10,26 @@ description = "A small, chill variety stream. Mostly games, some chatting."
 language = "English"
 
 [claude]
+# How Fake Chat reaches Claude:
+#   "subscription"  your own Claude Pro/Max/Ultra plan, through Claude Code installed on this PC.
+#                   Install Claude Code, run `claude` once and sign in. Usage counts against your
+#                   plan's limits (shared with your chats and Claude Code), no extra bill.
+#   "api"           a Claude Console API account, billed per use (see api_key below).
+connection = "subscription"
 # Which Claude model writes the chat.
-#   claude-opus-5-5   best reactions, ~US$4-5 per streamed hour at the default speed
-#   claude-sonnet-5-5 ~half the price of Opus
-#   claude-haiku-5-5  much cheaper (a few cents per hour), simpler reactions
-# The control panel shows a running cost estimate while you stream.
+#   claude-opus-5-5   best reactions; on "api" about US$3-4 per streamed hour at the default speed
+#   claude-sonnet-5-5 about half that; uses your plan's limits more slowly
+#   claude-haiku-5-5  much lighter (a few cents per hour on "api"), simpler reactions
+# With "subscription" you can also write "opus", "sonnet" or "haiku".
 model = "claude-opus-5-5"
 # How hard the model thinks before answering: low is fastest, and chat doesn't need more.
 effort = "low"
-# Leave blank to use `ant auth login` or the ANTHROPIC_API_KEY environment variable.
+# Only for connection = "api". Leave blank to use `ant auth login` or ANTHROPIC_API_KEY.
 # If you paste a key here, never share or upload this file.
 api_key = ""
+# Only for connection = "subscription", if Fake Chat can't find Claude Code by itself:
+# the full path to claude.exe (Windows) or claude (Mac/Linux).
+cli_path = ""
 
 [chat]
 # How busy chat is: "quiet", "normal" or "busy".
@@ -28,11 +37,12 @@ speed = "normal"
 # Vibe: "wholesome" (all positive), "playful" (light teasing), or "roast" (chat roasts you, still friendly).
 tone = "playful"
 # Seconds between "just watching" batches of messages when you're not talking.
-ambient_interval = 20
+# Lower = livelier chat but more usage.
+ambient_interval = 30
 # Chat reacts within a few seconds when you finish a sentence.
 react_to_voice = true
-# Never ask Claude more often than this (seconds). Raise it to save money.
-min_gap = 4
+# Never ask Claude more often than this (seconds). Raise it to use less.
+min_gap = 5
 # Longest message, in characters.
 max_message_chars = 140
 
