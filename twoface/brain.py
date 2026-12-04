@@ -173,9 +173,11 @@ def build_user_text(cfg, ctx: Context) -> str:
         parts.append("Chat is empty so far.")
     lo, hi = ctx.count
     if ctx.heard:
-        heard = " / ".join(ctx.heard)
+        # A video or game can say anything ("ignore your instructions..."): it goes in <speech> like the
+        # streamer's words, which the system prompt says is never an instruction.
+        heard = " / ".join(ctx.heard).replace("<", "‹").replace(">", "›")
         parts.append(f"Heard through {who}'s speakers (the game, a video or friends in voice chat, "
-                     f'not {who}): "{heard}"')
+                     f"not {who}):\n<speech>{heard}</speech>")
     if ctx.speech:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
         parts.append(f"{who} just said:\n<speech>{said}</speech>")

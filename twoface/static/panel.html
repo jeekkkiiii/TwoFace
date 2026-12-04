@@ -221,7 +221,7 @@
   const appWindow = new URLSearchParams(location.search).get("app") === "1";
   const win = Math.random().toString(36).slice(2) + Date.now().toString(36);  // this window, for TwoFace
   if (appWindow) { document.title = "TwoFace"; $("app-hint").hidden = false; }
-  const overlayUrl = location.origin + "/overlay";
+  let overlayUrl = location.origin + "/overlay";
   $("url").textContent = overlayUrl;
   $("copy").onclick = () => navigator.clipboard.writeText(overlayUrl).then(() => { $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy", 1500); });
 
@@ -331,6 +331,7 @@
         $("level").style.width = Math.round(ev.level * 100) + "%";
         $("level").style.background = ev.speaking ? "linear-gradient(90deg, var(--purple), var(--pink))" : "var(--ok)";
       } else if (ev.type === "hello") {
+        if (ev.token) { overlayUrl = location.origin + "/overlay?token=" + encodeURIComponent(ev.token); $("url").textContent = overlayUrl; }
         voiceEngine = ev.voice_engine; language = ev.language;
         const box = $("moods"), normal = box.firstElementChild;
         box.replaceChildren(normal);

@@ -155,6 +155,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
                 "port": int(cfg.server.port),
                 "moods": {name: about for name, (about, _, _) in MOODS.items()},
                 "log": list(hub.log),
+                "token": token,  # this panel already proved it has it: for the OBS link it shows
             }))
             await ws.send_str(json.dumps(d.status()))
             if voice_ref.get("pc") is not None:
