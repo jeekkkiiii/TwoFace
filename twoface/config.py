@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / "config.example.toml"
 
 DEFAULTS: dict[str, Any] = {
-    "streamer": {"name": "", "description": "", "language": "English"},
+    "streamer": {"name": "", "description": "", "language": "auto"},
     "claude": {"connection": "subscription", "model": "claude-opus-5-5", "effort": "low", "api_key": "", "cli_path": "",
                "stop_at_percent": 95, "ambient_model": ""},
     "chat": {
@@ -44,7 +44,8 @@ DEFAULTS: dict[str, Any] = {
     "voice": {
         "engine": "whisper",
         "mic": "",
-        "whisper_model": "base.en",
+        "whisper_model": "base",
+        "language": "auto",  # what Whisper listens for: "auto" = any language, worked out per sentence
         "device": "cpu",
         "sensitivity": 1.0,
         "pause_seconds": 0.7,

@@ -12,7 +12,7 @@ from collections import deque
 
 
 def _words(text: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9']+", text.lower()))
+    return set(re.findall(r"[\w']+", text.lower()))
 
 
 def same_words(a: str, b: str) -> bool:
@@ -30,13 +30,35 @@ log = logging.getLogger("twoface.director")
 
 # Talking to chat: you name them ("chat, ..."), ask them what they think, or greet or thank them.
 # Anything else (thinking out loud, talking to the game or to friends) chat only watches and reacts to.
+# In English and the most common streaming languages; "chat" itself works in most of them.
 TO_CHAT = re.compile(
     r"\b(chat|chatters|viewers|you guys|y'?all|you all|everyone|everybody|anyone|anybody|"
     r"what do (you|y'?all|you guys) (think|reckon|say)|what would you|would you guys|have you guys|do you guys|"
-    r"which one should|vote|let me know|lemme know|tell me in|hello|welcome|thanks for|thank you for)\b", re.I)
+    r"which one should|vote|let me know|lemme know|tell me in|hello|welcome|thanks for|thank you for"
+    # Spanish, Portuguese
+    r"|chicos|gente|qu[eé] (opinan|piensan|creen|dicen|pensáis|opináis)|hola|bienvenid[oa]s?|gracias por"
+    r"|galera|pessoal|o que (voc[eê]s )?acham|ol[aá]|bem[- ]vind[oa]s?|obrigad[oa] pel[oa]"
+    # French, Italian
+    r"|les gars|tout le monde|vous en pensez|qu'?est-ce que vous|bonjour|salut|bienvenue|merci pour"
+    r"|ragazzi|che ne pensate|cosa ne pensate|ciao|benvenut[oi]|grazie per"
+    # German, Dutch
+    r"|leute|was meint ihr|was denkt ihr|was sagt ihr|hallo|willkommen|danke f[uü]r"
+    r"|jongens|wat vinden jullie|wat denken jullie|welkom|bedankt voor"
+    # Polish, Turkish
+    r"|czat|co my[sś]licie|cze[sś][cć]|witajcie|dzi[eę]ki za"
+    r"|arkada[sş]lar|millet|ne d[uü][sş][uü]n[uü]yorsunuz|merhaba|ho[sş] geldin"
+    # Russian, Ukrainian
+    r"|чат|чатик|ребята|народ|как думаете|что думаете|привет|добро пожаловать|спасибо за|друзі|як думаєте)\b"
+    # Japanese, Korean, Chinese: written without spaces, so no word boundaries
+    r"|チャット|コメント欄|みんな|皆さん|どう思う|こんにちは|ようこそ"
+    r"|채팅|여러분|다들|어떻게 생각|안녕하세요|환영"
+    r"|聊天室|弹幕|彈幕|大家|你们|你們|觉得呢|覺得呢|怎么看|怎麼看|欢迎|歡迎", re.I)
 # Within a conversation with chat, a question, a "you", or a short reply ("no? okay", "fair") keeps it going.
-FOLLOW_UP = re.compile(r"\?|\b(you|your|y'?all)\b", re.I)
+FOLLOW_UP = re.compile(
+    r"[?？¿]|\b(you|your|y'?all|ustedes|vosotros|voc[eê]s|vous|ihr|euch|voi|jullie|wy|вы|вас|вам|siz)\b"
+    r"|あなた|みんな|여러분|你们|你們", re.I)
 SHORT_REPLY = 4  # words: a line this short said during a conversation with chat is a reply to chat
+SHORT_CHARS = 25  # and no longer than this (Japanese and Chinese are written without spaces)
 # Pointing at the screen: send a fresh picture even if one went out a moment ago.
 SCREEN_WORDS = re.compile(
     r"\b(look|looking|see|watch|check|screen|show|showing|this one|that one|over here|over there|right here)\b"
@@ -105,7 +127,7 @@ class Director:
             self._chat_until = now + follow
             return True
         if now < self._chat_until:
-            if FOLLOW_UP.search(text) or len(_words(text)) <= SHORT_REPLY:
+            if FOLLOW_UP.search(text) or (len(_words(text)) <= SHORT_REPLY and len(text) <= SHORT_CHARS):
                 self._chat_until = now + follow  # the conversation goes on
             return True
         return False

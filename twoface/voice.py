@@ -21,12 +21,19 @@ LANGUAGES = {"english": "en", "spanish": "es", "french": "fr", "german": "de", "
              "italian": "it", "dutch": "nl", "japanese": "ja", "korean": "ko", "polish": "pl",
              "russian": "ru", "turkish": "tr", "chinese": "zh"}
 
-# Things Whisper likes to "hear" in silence or noise.
+# Things Whisper likes to "hear" in silence or noise, in several languages.
 HALLUCINATIONS = {
     "thank you", "thanks for watching", "thank you for watching", "thanks for watching!",
     "you", "bye", "subtitles by the amara.org community", "please subscribe",
     "thank you so much for watching", "see you next time", "so", "okay", "uh", "um",
+    "gracias por ver", "gracias por ver el video", "merci d'avoir regardé", "danke fürs zuschauen",
+    "vielen dank fürs zuschauen", "obrigado por assistir", "grazie per la visione", "продолжение следует",
+    "спасибо за просмотр", "ご視聴ありがとうございました", "시청해주셔서 감사합니다", "谢谢观看", "謝謝觀看",
 }
+# Subtitle credits Whisper makes up from noise (it learned them from subtitled videos).
+CREDITS = re.compile(r"amara\.org|субтитры (сделал|создавал)|редактор субтитров|untertitel(ung)? im auftrag|"
+                     r"sous-titrage|字幕由|字幕志愿者", re.I)
+SURE = 0.7  # Whisper this sure (0..1) of a sentence's language: trust it. Less: keep the last language
 
 
 def list_mics() -> str:
@@ -55,7 +62,21 @@ def list_pc_sound() -> str:
 
 
 def language_code(cfg) -> str | None:
-    return LANGUAGES.get(str(cfg.streamer.language or "").strip().lower())
+    """The language Whisper listens for, or None to work it out for every sentence (voice.language = "auto")."""
+    lang = str(getattr(cfg.voice, "language", "auto") or "auto").strip().lower()
+    if lang in ("", "auto", "any", "all"):
+        return None
+    return LANGUAGES.get(lang, lang if len(lang) in (2, 3) and lang.isalpha() else None)
+
+
+def whisper_model_name(cfg) -> str:
+    """English-only models (base.en, ...) can't hear other languages: listening for any language uses the
+    multilingual model of the same size."""
+    name = str(cfg.voice.whisper_model).strip()
+    lang = language_code(cfg)
+    if name.endswith(".en") and lang != "en":
+        return name[:-3]
+    return name
 
 
 _model = None
@@ -65,8 +86,8 @@ _model_lock = threading.Lock()
 def load_whisper(cfg, report: Callable[[str], None]):
     """The Whisper model, loaded once and shared by the mic and PC sound (both can transcribe at the same time)."""
     global _model
+    model_name = whisper_model_name(cfg)
     if _model is None:
-        model_name = str(cfg.voice.whisper_model)
         report(f"loading Whisper '{model_name}' (first run downloads it)...")
         log.info("Loading Whisper '%s' (first run downloads it)...", model_name)
     with _model_lock:
@@ -74,19 +95,26 @@ def load_whisper(cfg, report: Callable[[str], None]):
             from faster_whisper import WhisperModel
 
             device = str(cfg.voice.device or "cpu")
-            _model = WhisperModel(str(cfg.voice.whisper_model), device=device,
+            _model = WhisperModel(model_name, device=device,
                                   compute_type="int8" if device == "cpu" else "default", num_workers=2)
         return _model
 
 
-def transcribe(model, audio, language: str | None) -> str:
-    """Text of what's said in `audio` ("" for nothing, noise or music). Parts with no talking are skipped first."""
-    segments, _info = model.transcribe(
-        audio, language=language, beam_size=1, vad_filter=True,
-        condition_on_previous_text=False,
-    )
+def transcribe(model, audio, language: str | None, recent: str = "") -> tuple[str, str]:
+    """Text of what's said in `audio` ("" for nothing, noise or music), and the language Whisper is sure it's in
+    ("" when unsure). Parts with no talking are skipped first.
+    With language None, Whisper works out the language of each sentence. A short sentence is hard to tell:
+    when it isn't sure, it's taken as `recent`, the last language it was sure of."""
+    opts = dict(beam_size=1, vad_filter=True, condition_on_previous_text=False)
+    segments, info = model.transcribe(audio, language=language, **opts)
+    sure = ""
+    if language is None:
+        if info.language_probability >= SURE:
+            sure = info.language
+        elif recent and info.language != recent:
+            segments, info = model.transcribe(audio, language=recent, **opts)
     parts = [s.text for s in segments if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0]
-    return clean_transcript(" ".join(parts))
+    return clean_transcript(" ".join(parts)), sure
 
 
 def _pick_device(spec: str):
@@ -107,7 +135,9 @@ def clean_transcript(text: str) -> str:
     text = re.sub(r"\[[^\]]*\]|\([^)]*\)|[♪♫♬]", " ", text)  # [Music], (laughs), song notes
     text = re.sub(r"\s+", " ", text).strip()
     bare = re.sub(r"[^\w\s']", "", text).strip().lower()
-    if not bare or bare in HALLUCINATIONS or len(bare) < 2:
+    if not bare or bare in HALLUCINATIONS or text.lower().rstrip(".!。！") in HALLUCINATIONS or len(bare) < 2:
+        return ""
+    if CREDITS.search(text):
         return ""
     return text
 
@@ -192,6 +222,7 @@ class WhisperListener:
         self._frames: queue.Queue = queue.Queue()
         self._stop = threading.Event()
         self._lang = language_code(cfg)
+        self._recent = ""  # the last language Whisper was sure you spoke
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="whisper", daemon=True).start()
@@ -259,10 +290,11 @@ class WhisperListener:
     def _transcribe(self, model, audio) -> None:
         t0 = time.time()
         try:
-            text = transcribe(model, audio, self._lang)
+            text, sure = transcribe(model, audio, self._lang, self._recent)
         except Exception as e:
             log.warning("Transcription failed: %s", e)
             return
+        self._recent = sure or self._recent
         if text:
             log.info("Heard (%.1fs): %s", time.time() - t0, text)
             asyncio.run_coroutine_threadsafe(self.on_text(text), self.loop)
@@ -337,6 +369,7 @@ class PcSoundListener:
         self._model = None
         self._device = ""
         self._lang = language_code(cfg)
+        self._recent = ""  # the last language Whisper was sure the PC played
         self._frames: queue.Queue = queue.Queue(maxsize=1000)  # 30 s; older sound is dropped on a very busy PC
         self._stop = threading.Event()
         self._threads: dict[str, threading.Thread] = {}
@@ -490,10 +523,11 @@ class PcSoundListener:
                 continue
             t0 = time.time()
             try:
-                text = transcribe(self._model, audio, self._lang)
+                text, sure = transcribe(self._model, audio, self._lang, self._recent)
             except Exception as e:
                 log.warning("Transcription of PC sound failed: %s", e)
                 continue
+            self._recent = sure or self._recent
             if text and self.enabled:
                 log.info("Heard from the PC (%.1fs): %s", time.time() - t0, text)
                 asyncio.run_coroutine_threadsafe(self.on_text(text), self.loop)

@@ -392,7 +392,8 @@
     rec = new SR();
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = LANGS[(language || "").toLowerCase()] || "en-US";
+    // Browser speech recognition hears one language at a time: "auto" uses the browser's own language.
+    rec.lang = LANGS[(language || "").toLowerCase()] || navigator.language || "en-US";
     rec.onresult = (e) => {
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {

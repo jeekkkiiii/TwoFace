@@ -6,8 +6,9 @@
 name = ""
 # One or two sentences about your stream. Chat uses this to sound like they know you.
 description = "A small, chill variety stream. Mostly games, some chatting."
-# Language chat should type in.
-language = "English"
+# Language chat types in. "auto" = whatever language you're speaking (chat switches when you do).
+# Or a language name, like "English" or "Spanish", to always type in that one.
+language = "auto"
 
 [claude]
 # How TwoFace reaches Claude:
@@ -128,9 +129,14 @@ engine = "whisper"
 # Microphone name (or part of it) or number. Blank = system default.
 # Run `python -m twoface --list-mics` to see the names.
 mic = ""
-# Whisper model: tiny.en, base.en, small.en (English only, more accurate as you go right),
-# or tiny, base, small, medium for other languages.
-whisper_model = "base.en"
+# What language you speak. "auto" = any language: each sentence's language is worked out by itself,
+# so you can switch languages mid-stream. Or a language name ("English", "Spanish", "Japanese", ...)
+# or code ("en", "es", "ja") if you only ever speak that one: a little more accurate.
+language = "auto"
+# Whisper model: tiny, base, small, medium (every language, more accurate as you go right, but slower).
+# tiny.en, base.en, small.en only understand English: with language = "auto" TwoFace uses the
+# every-language model of the same size instead.
+whisper_model = "base"
 # "cpu" works everywhere. "cuda" is faster if you have an NVIDIA GPU with CUDA installed.
 device = "cpu"
 # Raise if chat misses your words, lower if it picks up keyboard/background noise.
