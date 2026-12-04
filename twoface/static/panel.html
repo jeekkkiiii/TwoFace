@@ -246,6 +246,7 @@
   function heardLine(e) {
     const nodes = [span("t", time(e.t))];
     if (e.source === "pc") { const tag = span("src", "PC"); tag.title = "Heard from your PC's sound"; nodes.push(tag); }
+    if (e.to_chat) { const tag = span("src", "TO CHAT"); tag.title = "Said to chat: they answer. Lines without this tag, chat only reacts to, like viewers watching."; nodes.push(tag); }
     nodes.push(span("", e.text));
     appendLine($("heard"), nodes, 100);
   }

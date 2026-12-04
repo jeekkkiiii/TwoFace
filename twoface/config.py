@@ -25,6 +25,7 @@ DEFAULTS: dict[str, Any] = {
         "react_to_voice": True,
         "min_gap": 5,
         "talk_gap": 12,
+        "follow_up": 20,  # seconds a conversation with chat stays open for follow-ups like "no? okay"
         "max_message_chars": 140,
         "when_stopped": "canned",
         "only_when_live": False,

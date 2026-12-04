@@ -28,10 +28,15 @@ from .viewers import Viewer
 
 log = logging.getLogger("twoface.director")
 
-# Said to chat (a question, a greeting, "chat ..."): answer quickly. Anything else can wait for talk_gap.
+# Talking to chat: you name them ("chat, ..."), ask them what they think, or greet or thank them.
+# Anything else (thinking out loud, talking to the game or to friends) chat only watches and reacts to.
 TO_CHAT = re.compile(
-    r"\?|\b(chat|guys|y'?all|everyone|everybody|anyone|anybody|should i|what do you|do you|have you|"
-    r"which one|vote|tell me|let me know|hello|hi|hey|welcome|thank you|thanks)\b", re.I)
+    r"\b(chat|chatters|viewers|you guys|y'?all|you all|everyone|everybody|anyone|anybody|"
+    r"what do (you|y'?all|you guys) (think|reckon|say)|what would you|would you guys|have you guys|do you guys|"
+    r"which one should|vote|let me know|lemme know|tell me in|hello|welcome|thanks for|thank you for)\b", re.I)
+# Within a conversation with chat, a question, a "you", or a short reply ("no? okay", "fair") keeps it going.
+FOLLOW_UP = re.compile(r"\?|\b(you|your|y'?all)\b", re.I)
+SHORT_REPLY = 4  # words: a line this short said during a conversation with chat is a reply to chat
 # Pointing at the screen: send a fresh picture even if one went out a moment ago.
 SCREEN_WORDS = re.compile(
     r"\b(look|looking|see|watch|check|screen|show|showing|this one|that one|over here|over there|right here)\b"
@@ -60,7 +65,7 @@ class Director:
 
         self.chat_log: deque[tuple[str, str]] = deque(maxlen=30)  # what's been shown
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
-        self.transcript: deque[tuple[float, str, str]] = deque(maxlen=50)  # (time, text, "you" or "pc")
+        self.transcript: deque[tuple[float, str, str, bool]] = deque(maxlen=50)  # (time, text, "you"/"pc", to chat)
         self.notes: deque[tuple[float, str]] = deque(maxlen=10)
         self.last_shot: Shot | None = None
         self._last_sent_print = None  # fingerprint, scene and time of the last picture Claude saw
@@ -70,6 +75,8 @@ class Director:
         self._speech: list[str] = []
         self._heard: list[str] = []  # PC sound (game, videos, voice chat) since the last batch
         self._to_chat = False  # the waiting speech was said to chat, so answer soon
+        self._chat_until = 0.0  # until then, what you say is a follow-up in a conversation with chat
+        self._last_due = 0.0  # when the latest message of the current batch is due on screen
         self._force = True  # "Chat now" button, and the hello at launch
         self._idle = 0  # ambient batches in a row with a still screen and no talking
         self._last_call = 0.0
@@ -88,7 +95,20 @@ class Director:
         """Already heard from the other side: speakers picked up by your mic, or your mic played through the PC."""
         now = time.time()
         return any(now - t < SAME_WINDOW and src != source and same_words(text, x)
-                   for t, x, src in reversed(self.transcript))
+                   for t, x, src, _ in reversed(self.transcript))
+
+    def _said_to_chat(self, text: str, now: float) -> bool:
+        """True when this line is said to chat: a question or remark to them, or a follow-up to one
+        ("chat, what do you think?" ... "no? okay"). Otherwise chat is only watching."""
+        follow = max(0.0, float(getattr(self.cfg.chat, "follow_up", 20)))
+        if TO_CHAT.search(text):
+            self._chat_until = now + follow
+            return True
+        if now < self._chat_until:
+            if FOLLOW_UP.search(text) or len(_words(text)) <= SHORT_REPLY:
+                self._chat_until = now + follow  # the conversation goes on
+            return True
+        return False
 
     async def on_speech(self, text: str) -> None:
         text = text.strip()
@@ -97,11 +117,13 @@ class Director:
         if self._heard_twice(text, "you"):
             log.debug("Skipped, already heard from PC sound: %s", text)
             return
-        self.transcript.append((time.time(), text, "you"))
-        await self.hub.to_panels({"type": "transcript", "text": text, "t": time.time(), "source": "you"})
+        now = time.time()
+        to_chat = self._said_to_chat(text, now)
+        self.transcript.append((now, text, "you", to_chat))
+        await self.hub.to_panels({"type": "transcript", "text": text, "t": now, "source": "you", "to_chat": to_chat})
         self._speech.append(text)
         del self._speech[:-10]  # while paused, keep only the latest lines
-        if TO_CHAT.search(text):
+        if to_chat:
             self._to_chat = True
         if self.cfg.chat.react_to_voice:
             self._wake.set()
@@ -111,7 +133,7 @@ class Director:
         text = text.strip()
         if not text or self._heard_twice(text, "pc"):
             return
-        self.transcript.append((time.time(), text, "pc"))
+        self.transcript.append((time.time(), text, "pc", False))
         await self.hub.to_panels({"type": "transcript", "text": text, "t": time.time(), "source": "pc"})
         self._heard.append(text)
         if self.cfg.chat.react_to_voice:
@@ -225,8 +247,11 @@ class Director:
     async def _one_batch(self) -> None:
         speech, self._speech = self._speech, []
         heard, self._heard = self._heard[-HEARD_KEEP:], []
+        to_chat = bool(speech) and self._to_chat
         self._to_chat = self._force = False
-        trigger = "voice" if speech else "ambient"
+        # "voice": you talked to chat, they answer. "talk": you talked, but not to chat, so they just
+        # watch and react like viewers of a video. "ambient": you're quiet.
+        trigger = ("voice" if to_chat else "talk") if speech else "ambient"
 
         shot = await self.grabber.grab()
         if shot is not None:
@@ -241,7 +266,15 @@ class Director:
             image = shrink(image, int(self.cfg.screen.ambient_max_size))
         # A still screen with nobody talking: slow down, like real chat on a BRB screen.
         self._idle = self._idle + 1 if (skipped == "unchanged" and not speech and not heard) else 0
-        spread = 0.0 if speech else self._interval() * 0.9
+        talk_gap = max(float(self.cfg.chat.min_gap), float(self.cfg.chat.talk_gap))
+        if to_chat:
+            spread, count = 0.0, batch_size(self.speed, True, 0)  # answers come right away
+        elif speech:
+            # Just watching while you talk: a few reactions spread over the gap, like a batch while you're quiet.
+            spread, count = talk_gap * 0.9, batch_size(self.speed, False, talk_gap)
+        else:
+            # Sized for the normal gap, so a slowed-down idle chat is also a quieter one.
+            spread, count = self._interval() * 0.9, batch_size(self.speed, False, float(self.cfg.chat.ambient_interval))
 
         ctx = Context(
             trigger=trigger,
@@ -253,9 +286,9 @@ class Director:
             heard=heard,
             recent_chat=list(self.chat_log)[-10:],
             notes=[(t - self.started, n) for t, n in self.notes],
-            # Sized for the normal gap, so a slowed-down idle chat is also a quieter one.
-            count=batch_size(self.speed, bool(speech), float(self.cfg.chat.ambient_interval)),
+            count=count,
             spread=spread,
+            to_chat=to_chat,
             moods=list(self.moods),
             glaze=self.glaze,
         )
@@ -284,6 +317,11 @@ class Director:
             for user, text in batch.messages[batch.streamed:]:  # whatever wasn't handed over while writing
                 self._add(user, text)
         self._end()
+        if to_chat and batch:
+            # You'll read chat's answers and reply to them ("no? okay"): that's still talking to chat.
+            follow = max(0.0, float(getattr(self.cfg.chat, "follow_up", 20)))
+            if follow:
+                self._chat_until = max(self._chat_until, self._last_due + follow)
 
     # ---- timing: messages are placed as they arrive ----------------------------------------------
 
@@ -296,6 +334,7 @@ class Director:
         self._end()
 
     def _begin(self, trigger: str, spread: float, count: tuple[int, int]) -> None:
+        self._last_due = time.time()
         self._cur = {"bid": next(self._batch_ids), "voice": trigger == "voice", "count": count, "n": 0,
                      "span": max(4.0, spread or float(self.cfg.chat.ambient_interval) * 0.9),
                      "start": 0.0, "last": 0.0, "leftovers": []}
@@ -323,7 +362,7 @@ class Director:
             rest = max(1.0, (lo + hi) / 2 - BURST)
             step = c["span"] / (rest + 1)
             due = max(now + 0.3, c["last"] + 0.3, c["start"] + step * (i - BURST + 1) + random.uniform(-0.3, 0.3) * step)
-        c["last"] = due
+        c["last"] = self._last_due = due
         c["n"] += 1
         self._pending.append((due, c["bid"], {"user": user, "text": text}))
         self._deliver_wake.set()
