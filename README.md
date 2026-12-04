@@ -5,7 +5,8 @@
 An AI chat audience for your stream. Fake viewers type into a chat box on your stream, and they react to:
 
 - **what's on screen**: the game, a boss fight, your menu, a "be right back" screen,
-- **what you say**: ask "chat, left or right?" and a few seconds later they answer (and argue about it).
+- **what you say**: ask "chat, left or right?" and a few seconds later they answer (and argue about it),
+- **what your PC plays**, if you switch PC sound on: game dialogue, a video you're watching, friends in voice chat.
 
 Each viewer has a name, a colour, and a personality: a backseat gamer, a lurker who only says "lol", a friendly roaster, a newcomer asking questions, a mod who reminds you to drink water. They remember what happened earlier in the stream and refer back to it.
 
@@ -91,10 +92,11 @@ Drag it where you want it. Done!
 
 On Windows it opens by itself as the TwoFace window. You can also open **http://localhost:8765/panel** in any browser. Here you can:
 
-- check that chat can see your screen (it shows the last screenshot) and hear you (mic level meter and "what chat heard you say"),
+- check that chat can see your screen (it shows the last screenshot) and hear you (mic level meter and "what chat heard"),
 - pause chat, make it talk now, clear it, or switch between quiet, normal and busy,
 - change chat's mood: cheerful, hype, troll, prank, roast and more, or a mix of several,
 - turn glazing on or off: on, chat showers you with compliments; off (the default), no flattery, just reactions,
+- turn PC sound on or off: on, chat also hears what your PC plays (the game, videos, friends in voice chat) and reacts to it. Lines it heard that way are marked **PC** under "what chat heard",
 - type a line to chat instead of saying it (good for testing),
 - watch a running estimate of the cost, and how quickly chat answers (seconds until the first message goes up, and until the whole batch is written),
 - read TwoFace's messages, like which Claude account it's using or why it stopped.
@@ -119,6 +121,8 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `screen.source` | Point chat at one OBS source (like your Game Capture) instead of the whole scene. |
 | `voice.engine` | `whisper` (local, private), `browser` (Chrome/Edge speech recognition, nothing to download) or `off`. |
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
+| `voice.pc_sound` | `true`: PC sound starts switched on. `false` (default): off until you switch it on in the control panel. |
+| `voice.pc_sound_device` | What PC sound listens to. Blank = whatever your PC plays through (your speakers or headphones). `start.bat --list-mics` shows the names. |
 | `claude.model` | Which Claude model writes chat (see [Usage](#usage-and-costs)). |
 | `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
 | `claude.stop_at_percent` | Stop asking Claude when a plan limit reaches this % (default 95). |
@@ -180,6 +184,7 @@ The control panel shows how many batches chat has written, and what they would h
 
 - **Chat seeing itself:** if the chat overlay is in the scene chat watches, it can see its own messages. It's told to ignore them, but setting `screen.source` to your game or display capture source is cleaner.
 - **Talk to chat.** Questions get the best reactions: "chat, should I buy this?", "what do we name him?".
+- **PC sound:** good for story games, watch-alongs and streaming with friends. It uses the same free local speech-to-text as your mic, so it costs nothing extra, but it uses more CPU while it's on, and a few more Claude tokens when there's talking to react to. Music and game noise without talking are mostly skipped. Songs with lyrics get heard too, so switch it off for music streams.
 - **Starting soon / BRB screens:** name your OBS scenes clearly ("Starting Soon", "BRB"). Chat sees the scene name and acts like it.
 - **Being upfront:** if real viewers start showing up, consider letting them know the chat box is AI, for example with `&header=AI chat`. Real viewers may try to talk to the fake ones, and some platforms have rules about faked engagement.
 
@@ -197,6 +202,9 @@ The control panel shows how many batches chat has written, and what they would h
 | (API account) "No Claude credentials found" or "credit balance is too low" | Sign in with `ant auth login` or set `api_key`, and add credits in the Claude Console under Billing. |
 | Chat doesn't hear me | Check the level meter in the panel while you talk. Pick the right mic with `voice.mic`, or raise `voice.sensitivity` (try `1.5`–`2`). |
 | Chat reacts to my keyboard or game sound | Lower `voice.sensitivity` (try `0.7`) and use headphones. |
+| PC sound says "isn't installed yet" | Close TwoFace and double-click `start.bat` once: it installs what's new. |
+| PC sound hears nothing | It listens to whatever Windows plays through right now. If you switched speakers or headphones since, switch PC sound off and on again, or pick one with `voice.pc_sound_device`. |
+| PC sound on a Mac | Macs can't record their own sound without a loopback driver. Install one such as BlackHole, send your sound to it, and set `voice.pc_sound_device` to its name. |
 | The overlay is blank in OBS | Is TwoFace still running? Right-click the Browser Source → Refresh. |
 | The desktop icon does nothing | Wait a few seconds: the window opens once TwoFace has started. If it still doesn't, look in `twoface.log` in the TwoFace folder, or run `start.bat --console` to see what's wrong. |
 | The desktop icon stopped working after moving the folder | Double-click `start.bat` in the new place; it updates the icon. |
@@ -215,7 +223,7 @@ twoface/
   subscription.py  the subscription connection (runs Claude Code)
   viewers.py     generates the viewers (names, colours, badges, personalities)
   screen.py      screenshots from OBS or a monitor
-  voice.py       mic → sentences → text with faster-whisper
+  voice.py       mic and PC sound → sentences → text with faster-whisper
   server.py      the local web server for the overlay and the control panel
   static/        overlay.html and panel.html
 ```
