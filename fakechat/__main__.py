@@ -110,6 +110,8 @@ async def amain(args) -> None:
     finally:
         if "listener" in voice_ref:
             voice_ref["listener"].stop()
+        if hasattr(brain, "close"):
+            brain.close()  # a Claude Code waiting for the next batch
         await runner.cleanup()
 
 

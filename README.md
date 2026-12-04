@@ -49,6 +49,7 @@ What you should know:
 - **It uses your plan's usage limits, and never costs extra.** Fake Chat's messages come out of the same allowance as your Claude chats and Claude Code. Before you reach a limit, Fake Chat stops asking Claude, then starts again by itself when the limit resets (see [Will it cost me extra?](#will-it-cost-me-extra)).
 - **It's for you only.** Anthropic's terms allow signing in to Claude Code with your own subscription. Don't share your Claude login or run this for other people on your plan.
 - Fake Chat starts Claude Code with no tools, no plugins and no project files, and doesn't save these runs in your Claude Code history.
+- To answer quicker, Fake Chat starts the next batch's Claude Code as soon as one batch is done. It waits, loaded, until chat needs it. Waiting doesn't use any of your allowance, so you may see an extra Claude Code in Task Manager.
 
 <details>
 <summary>Using a Claude API account instead</summary>

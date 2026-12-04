@@ -37,6 +37,10 @@ LOGIN_HINT = (
     "Claude Code isn't signed in to your Claude subscription. Open a terminal, run `claude`, type /login and "
     "choose your Claude account (not a Console/API account), then restart Fake Chat."
 )
+# A Claude Code started ahead of time is replaced once it has waited this long (seconds), so it never
+# sits on an old login.
+SPARE_MAX_AGE = 600
+
 WINDOW_NAMES = {
     "five_hour": "5-hour limit",
     "seven_day": "weekly limit",
@@ -94,6 +98,12 @@ class SubscriptionBrain:
         self.exe = find_claude(str(getattr(cfg.claude, "cli_path", "") or ""))
         self.status = f"ready (your Claude plan, {self.model})" if self.exe else INSTALL_HINT
         self.partial = True  # ask Claude Code for the reply as it's written (older versions can't)
+        # The next batch's Claude Code, started ahead of time: (process, its arguments, when it started).
+        # It's loaded and waiting, and does nothing until it gets a message.
+        self._spare = None
+        self._closed = False
+        self._checking: asyncio.Task | None = None  # a plan-usage check running between batches
+        self._background: set[asyncio.Task] = set()  # keeps background tasks alive until they finish
 
         # Spending guard state.
         self.account_ok = False
@@ -262,6 +272,9 @@ class SubscriptionBrain:
             self.next_check = min(self.next_check, time.time() + 30)  # getting close: look again soon
 
     def _stop(self, reason: str, resets_at: float | None) -> None:
+        if self._spare is not None:
+            self._discard(self._spare[0])
+            self._spare = None
         if self.stop_reason is None:
             log.warning("Stopped asking Claude: %s.", reason)
         self.stop_reason = reason
@@ -283,6 +296,9 @@ class SubscriptionBrain:
             self._auth_problem(INSTALL_HINT)
             return None
         try:
+            if self._checking is not None:  # started after the last batch: its answer counts for this one
+                await self._checking
+                self._checking = None
             if not self.account_ok or time.time() >= self.next_check:
                 await self._check_usage()
         except FileNotFoundError:
@@ -294,7 +310,37 @@ class SubscriptionBrain:
         if self.stop_reason:
             self.status = self._stopped_status()
             return None
+        try:
+            return await self._write_chat(ctx, on_message)
+        finally:
+            self._between_batches()
 
+    def _between_batches(self) -> None:
+        """Right after a batch, get the next one ready: a plan-usage check that's due soon runs now instead
+        of in front of the next batch, and the next Claude Code is started so it's loaded and waiting."""
+        if self.exe is None or self.auth_failed or self.stop_reason:
+            return
+        if time.time() >= self.next_check - 60:
+            self._checking = self._in_background(self._check_soon())
+        self._in_background(self._prepare())
+
+    def _in_background(self, coro) -> asyncio.Task:
+        task = asyncio.get_running_loop().create_task(coro)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+        return task
+
+    async def _check_soon(self) -> None:
+        try:
+            await self._check_usage()
+        except FileNotFoundError:
+            self.exe = None
+            self._auth_problem(INSTALL_HINT)
+        except Exception:
+            log.exception("Plan usage check failed")
+            self.next_check = 0.0  # check again before the next batch
+
+    async def _write_chat(self, ctx: Context, on_message) -> Batch | None:
         line = json.dumps({"type": "user", "message": {"role": "user", "content": user_content(self.cfg, ctx)}})
         while True:
             feed = LineFeed(self.names, int(self.cfg.chat.max_message_chars), on_message)
@@ -336,11 +382,7 @@ class SubscriptionBrain:
     async def _run(self, line: str, feed: LineFeed) -> tuple[dict | None, str, int | None] | None:
         """Runs Claude Code for one batch, passing the reply to `feed` as it's written.
         Returns (result event or None, stderr, exit code), or None when it took too long."""
-        extra = ["--effort", str(self.cfg.claude.effort),
-                 "--system-prompt-file", str(self.prompt_file), "--max-turns", "1"]
-        if self.partial:
-            extra.append("--include-partial-messages")
-        proc = await self._spawn(extra)
+        proc = await self._take()
         assert proc.stdin and proc.stdout and proc.stderr
         errors = asyncio.create_task(proc.stderr.read())
         result = None
@@ -381,6 +423,70 @@ class SubscriptionBrain:
         stderr = (await errors).decode("utf-8", "replace").strip()
         return result, stderr, proc.returncode
 
+    # ---- a Claude Code started ahead of time ---------------------------------------------------------
+
+    def _chat_args(self) -> list[str]:
+        extra = ["--effort", str(self.cfg.claude.effort),
+                 "--system-prompt-file", str(self.prompt_file), "--max-turns", "1"]
+        if self.partial:
+            extra.append("--include-partial-messages")
+        return extra
+
+    async def _prepare(self) -> None:
+        """Starts the next batch's Claude Code now. Until it gets a message it only waits: no model call,
+        nothing used from your plan."""
+        if self._spare is not None or self.exe is None or self._closed:
+            return
+        args = self._chat_args()
+        try:
+            proc = await self._spawn(args)
+        except Exception as e:
+            log.debug("Couldn't start Claude Code ahead of time: %s", e)
+            return
+        if self._closed:
+            proc.kill()
+        elif self._spare is not None or self.auth_failed or self.stop_reason:
+            self._discard(proc)
+        else:
+            self._spare = (proc, args, time.time())
+
+    async def _take(self):
+        """The Claude Code for this batch: the one started ahead of time if it's still good, else a new one."""
+        args = self._chat_args()
+        spare, self._spare = self._spare, None
+        if spare is not None:
+            proc, spare_args, started = spare
+            if proc.returncode is None and spare_args == args and time.time() - started < SPARE_MAX_AGE:
+                return proc
+            self._discard(proc)
+        return await self._spawn(args)
+
+    def _discard(self, proc) -> None:
+        """Closes a waiting Claude Code. With no message it simply exits."""
+        if proc.returncode is not None:
+            return
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+
+        async def reap():
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=10)
+            except asyncio.TimeoutError:
+                proc.kill()
+        try:
+            self._in_background(reap())
+        except RuntimeError:  # no event loop any more (shutting down)
+            proc.kill()
+
+    def close(self) -> None:
+        """When Fake Chat stops."""
+        self._closed = True
+        spare, self._spare = self._spare, None
+        if spare is not None and spare[0].returncode is None:
+            spare[0].kill()
+
     def _count(self, result: dict, latency: float) -> None:
         u = result.get("usage") or {}
         self.usage.calls += 1
@@ -412,6 +518,9 @@ class SubscriptionBrain:
             log.warning(self.status)
 
     def _auth_problem(self, message: str) -> None:
+        if self._spare is not None:
+            self._discard(self._spare[0])
+            self._spare = None
         self.auth_failed = True
         self.status = message
         log.error(message)
