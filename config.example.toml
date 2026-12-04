@@ -122,7 +122,7 @@ password = ""
 
 [voice]
 # How chat hears you:
-#   "whisper" local speech-to-text on your PC (private, free; downloads a ~150 MB model on first run)
+#   "whisper" local speech-to-text on your PC (private, free; downloads its model on first run)
 #   "browser" open the control panel in Chrome or Edge and click "Start browser mic"
 #   "off"     chat doesn't listen (you can still type lines in the control panel)
 engine = "whisper"
@@ -133,12 +133,18 @@ mic = ""
 # so you can switch languages mid-stream. Or a language name ("English", "Spanish", "Japanese", ...)
 # or code ("en", "es", "ja") if you only ever speak that one: a little more accurate.
 language = "auto"
-# Whisper model: tiny, base, small, medium (every language, more accurate as you go right, but slower).
+# Names and words chat should hear right: your games, friends, channel, catchphrases. Your name
+# (streamer.name) and "chat" are always included. Example: ["Elden Ring", "Malenia", "Sam"]
+words = []
+# Whisper model. "auto" picks the most accurate one that's still quick on your PC:
+#   with an NVIDIA graphics card: large-v3-turbo (very accurate, ~1.6 GB download, needs CUDA, see README)
+#   otherwise: small (much more accurate than base, ~500 MB download, about a second per sentence)
+# Or name one: tiny, base, small, medium, large-v3-turbo (more accurate as you go right, but slower).
 # tiny.en, base.en, small.en only understand English: with language = "auto" TwoFace uses the
 # every-language model of the same size instead.
-whisper_model = "base"
-# "cpu" works everywhere. "cuda" is faster if you have an NVIDIA GPU with CUDA installed.
-device = "cpu"
+whisper_model = "auto"
+# Where Whisper runs: "auto" (an NVIDIA graphics card when it works, otherwise the CPU), "cuda" or "cpu".
+device = "auto"
 # Raise if chat misses your words, lower if it picks up keyboard/background noise.
 sensitivity = 1.0
 # How long you pause (seconds) before a sentence counts as finished.
