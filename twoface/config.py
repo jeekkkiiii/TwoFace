@@ -1,0 +1,84 @@
+"""Loads config.toml, filling in defaults for anything missing."""
+
+from __future__ import annotations
+
+import copy
+import shutil
+import tomllib
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLE = ROOT / "config.example.toml"
+
+DEFAULTS: dict[str, Any] = {
+    "streamer": {"name": "", "description": "", "language": "English"},
+    "claude": {"connection": "subscription", "model": "claude-opus-5-5", "effort": "low", "api_key": "", "cli_path": "",
+               "stop_at_percent": 95},
+    "chat": {
+        "speed": "normal",
+        "mood": [],
+        "glaze": False,  # True: chat showers you with praise. Also a button in the control panel
+        "tone": "",  # before moods existed: "wholesome", "playful" or "roast"
+        "ambient_interval": 45,
+        "react_to_voice": True,
+        "min_gap": 5,
+        "talk_gap": 12,
+        "max_message_chars": 140,
+        "when_stopped": "canned",
+    },
+    "viewers": {"count": 30, "seed": 7, "regulars": []},
+    "screen": {
+        "mode": "obs",
+        "source": "",
+        "monitor": 1,
+        "max_size": 1024,
+        "skip_unchanged": True,
+        "resend_after": 15,
+    },
+    "obs": {"host": "localhost", "port": 4455, "password": ""},
+    "voice": {
+        "engine": "whisper",
+        "mic": "",
+        "whisper_model": "base.en",
+        "device": "cpu",
+        "sensitivity": 1.0,
+        "pause_seconds": 0.7,
+    },
+    "server": {"host": "127.0.0.1", "port": 8765},
+}
+
+
+def _merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def _to_ns(value: Any) -> Any:
+    if isinstance(value, dict):
+        return SimpleNamespace(**{k: _to_ns(v) for k, v in value.items()})
+    return value
+
+
+def load(path: str | None = None) -> tuple[SimpleNamespace, Path]:
+    """Return (config, path_used). Creates config.toml from the example on first run."""
+    cfg_path = Path(path) if path else ROOT / "config.toml"
+    if not cfg_path.exists() and path is None and EXAMPLE.exists():
+        shutil.copyfile(EXAMPLE, cfg_path)
+        print(f"Created {cfg_path.name} from the example. Edit it to customise your chat.")
+    data: dict[str, Any] = {}
+    if cfg_path.exists():
+        with cfg_path.open("rb") as f:
+            data = tomllib.load(f)
+    merged = _merge(DEFAULTS, data)
+    # Regulars stay plain dicts: they're a list of tables.
+    regulars = merged["viewers"].pop("regulars", []) or []
+    cfg = _to_ns(merged)
+    cfg.viewers.regulars = regulars
+    return cfg, cfg_path

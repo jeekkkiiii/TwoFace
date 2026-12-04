@@ -1,0 +1,353 @@
+"""Decides when chat talks: gathers context, asks the brain, and drips messages out like real typing."""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+import logging
+import random
+import re
+import time
+from collections import deque
+
+from .brain import SPEEDS, Batch, Context, DemoBrain, batch_size
+from .moods import OLD_TONES, parse_moods
+from .screen import Grabber, Shot, _fingerprint, looks_same
+from .viewers import Viewer
+
+log = logging.getLogger("twoface.director")
+
+# Said to chat (a question, a greeting, "chat ..."): answer quickly. Anything else can wait for talk_gap.
+TO_CHAT = re.compile(
+    r"\?|\b(chat|guys|y'?all|everyone|everybody|anyone|anybody|should i|what do you|do you|have you|"
+    r"which one|vote|tell me|let me know|hello|hi|hey|welcome|thank you|thanks)\b", re.I)
+# Pointing at the screen: send a fresh picture even if one went out a moment ago.
+SCREEN_WORDS = re.compile(
+    r"\b(look|looking|see|watch|check|screen|show|showing|this one|that one|over here|over there|right here)\b"
+    r"|what'?s (that|this)|what is (that|this)", re.I)
+KEEP_LEFTOVERS = 3  # unshown messages from an older batch that still get shown after a newer one
+BURST = 2  # a "just watching" batch shows its first few reactions straight away, then spreads out the rest
+
+
+class Director:
+    def __init__(self, cfg, roster: list[Viewer], brain, grabber: Grabber, hub):
+        self.cfg = cfg
+        self.roster = {v.name: v for v in roster}
+        self.roster_list = roster
+        self.brain = brain
+        self._filler = DemoBrain(cfg, roster)  # stands in while your plan's usage limit resets
+        self.grabber = grabber
+        self.hub = hub
+        self.started = time.time()
+        self.paused = False
+        self.speed = str(cfg.chat.speed).lower() if str(cfg.chat.speed).lower() in SPEEDS else "normal"
+        self.moods = parse_moods(cfg.chat.mood) or OLD_TONES.get(str(cfg.chat.tone).lower(), [])
+        self.glaze = bool(getattr(cfg.chat, "glaze", False))
+
+        self.chat_log: deque[tuple[str, str]] = deque(maxlen=30)  # what's been shown
+        self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
+        self.transcript: deque[tuple[float, str]] = deque(maxlen=50)
+        self.notes: deque[tuple[float, str]] = deque(maxlen=10)
+        self.last_shot: Shot | None = None
+        self._last_sent_print = None  # fingerprint, scene and time of the last picture Claude saw
+        self._last_sent_scene = ""
+        self._last_sent_at = 0.0
+
+        self._speech: list[str] = []
+        self._to_chat = False  # the waiting speech was said to chat, so answer soon
+        self._force = True  # "Chat now" button, and the hello at launch
+        self._idle = 0  # ambient batches in a row with a still screen and no talking
+        self._last_call = 0.0
+        self._hold_until = 0.0  # a forced batch waits until then (moods still being clicked)
+        self._drop_leftovers = False  # the mood changed: don't show the older batch's leftovers
+        self._wake = asyncio.Event()
+        self._pending: list[tuple[float, int, dict]] = []  # (due time, batch id, message), in time order
+        self._cur: dict | None = None  # the batch being written right now
+        self._batch_ids = itertools.count(1)
+        self._msg_ids = itertools.count(1)
+        self._deliver_wake = asyncio.Event()
+
+    # ---- inputs -------------------------------------------------------------------------
+
+    async def on_speech(self, text: str) -> None:
+        text = text.strip()
+        if not text:
+            return
+        self.transcript.append((time.time(), text))
+        await self.hub.to_panels({"type": "transcript", "text": text, "t": time.time()})
+        self._speech.append(text)
+        if TO_CHAT.search(text):
+            self._to_chat = True
+        if self.cfg.chat.react_to_voice:
+            self._wake.set()
+
+    def trigger_now(self) -> None:
+        self._force = True
+        self._wake.set()
+
+    def set_moods(self, moods: list[str]) -> None:
+        """Change chat's mood live. A new batch in the new mood follows shortly, once you stop clicking."""
+        if moods == self.moods:
+            return
+        self.moods = moods
+        self._restyle()
+
+    def set_glaze(self, on: bool) -> None:
+        """Glazing on: chat showers the streamer with praise. Off: no flattery."""
+        if on == self.glaze:
+            return
+        self.glaze = on
+        self._restyle()
+
+    def _restyle(self) -> None:
+        # Older messages in the old style aren't shown; a new batch follows once you stop clicking.
+        self._drop_leftovers = True
+        self._hold_until = time.time() + 2.5
+        self.trigger_now()
+
+    def set_paused(self, paused: bool) -> None:
+        self.paused = paused
+        if paused:
+            self._pending.clear()
+
+    async def clear_chat(self) -> None:
+        self._pending.clear()
+        self.chat_log.clear()
+        self.history.clear()
+        await self.hub.broadcast({"type": "clear"})
+
+    # ---- main loops ---------------------------------------------------------------------
+
+    def _interval(self) -> float:
+        """Seconds between "just watching" batches: longer while the screen sits still and nobody talks."""
+        base = max(5.0, float(self.cfg.chat.ambient_interval))
+        return base * min(2.0, 1.0 + 0.5 * self._idle)
+
+    def _due_in(self) -> float:
+        """Seconds until the next batch should start."""
+        min_gap = max(1.0, float(self.cfg.chat.min_gap))
+        since = time.time() - self._last_call
+        if self._force:
+            return max(min_gap - since, self._hold_until - time.time())
+        elif self._speech and self.cfg.chat.react_to_voice:
+            due = min_gap if self._to_chat else max(min_gap, float(self.cfg.chat.talk_gap))
+        else:
+            due = self._interval()
+        return due - since
+
+    async def run(self) -> None:
+        asyncio.create_task(self._deliver_loop())
+        await asyncio.sleep(2)  # say hello shortly after launch (self._force starts True)
+        while True:
+            if self.paused:
+                self._speech.clear()
+                self._to_chat = self._force = False
+                self._wake.clear()
+                try:
+                    await asyncio.wait_for(self._wake.wait(), timeout=0.5)
+                except asyncio.TimeoutError:
+                    pass
+                continue
+            wait = self._due_in()
+            if wait > 0:
+                self._wake.clear()
+                try:
+                    await asyncio.wait_for(self._wake.wait(), timeout=wait)
+                except asyncio.TimeoutError:
+                    pass
+                continue  # check again: you may have spoken or pressed "Chat now" meanwhile
+            self._last_call = time.time()
+            try:
+                await self._one_batch()
+            except Exception:
+                log.exception("Batch failed")
+            await self.push_status()
+
+    def _pick_image(self, shot: Shot | None, speech: list[str]) -> tuple[bytes | None, str]:
+        """Returns (picture to send or None, why it was skipped)."""
+        if shot is None:
+            return None, ""
+        fp = _fingerprint(shot.jpeg)
+        now = time.time()
+        scr = self.cfg.screen
+        fresh = self._last_sent_print is None or shot.scene != self._last_sent_scene
+        if not fresh and bool(scr.skip_unchanged) and looks_same(fp, self._last_sent_print):
+            return None, "unchanged"
+        resend_after = float(scr.resend_after)
+        if (not fresh and speech and resend_after > 0 and now - self._last_sent_at < resend_after
+                and not SCREEN_WORDS.search(" ".join(speech))):
+            return None, "recent"
+        self._last_sent_print, self._last_sent_scene, self._last_sent_at = fp, shot.scene, now
+        return shot.jpeg, ""
+
+    async def _one_batch(self) -> None:
+        speech, self._speech = self._speech, []
+        self._to_chat = self._force = False
+        trigger = "voice" if speech else "ambient"
+
+        shot = await self.grabber.grab()
+        if shot is not None:
+            self.last_shot = shot
+        image, skipped = self._pick_image(shot, speech)
+        # A still screen with nobody talking: slow down, like real chat on a BRB screen.
+        self._idle = self._idle + 1 if (skipped == "unchanged" and not speech) else 0
+        spread = 0.0 if speech else self._interval() * 0.9
+
+        ctx = Context(
+            trigger=trigger,
+            stream_seconds=time.time() - self.started,
+            scene=shot.scene if shot else "",
+            image=image,
+            image_skipped=skipped,
+            speech=speech,
+            recent_chat=list(self.chat_log)[-15:],
+            notes=[(t - self.started, n) for t, n in self.notes],
+            # Sized for the normal gap, so a slowed-down idle chat is also a quieter one.
+            count=batch_size(self.speed, bool(speech), float(self.cfg.chat.ambient_interval)),
+            spread=spread,
+            moods=list(self.moods),
+            glaze=self.glaze,
+        )
+        self._begin(trigger, spread, ctx.count)
+        if getattr(self.brain, "streams", False):
+            # Each message goes up as soon as Claude has written it, not when the whole batch is done.
+            batch = await self.brain.generate(ctx, on_message=self._add)
+        else:
+            batch = await self.brain.generate(ctx)
+        if batch is None:
+            self._cancel()  # it failed partway: don't show the rest of what it started
+
+        if batch is None and getattr(self.brain, "auth_failed", False):
+            # No working Claude login: keep the overlay alive with demo chat and say why in the panel.
+            reason = self.brain.status
+            self.brain = DemoBrain(self.cfg, self.roster_list, reason="Claude not signed in")
+            self.brain.status = f"demo mode. {reason}"
+            batch = await self.brain.generate(ctx)
+        if (batch is None and getattr(self.brain, "cooling_down", False)
+                and str(self.cfg.chat.when_stopped).lower() != "silent"):
+            # Claude is stopped to protect your plan: free canned lines keep chat alive.
+            batch = await self._filler.generate(ctx)
+        if batch:
+            if batch.notes and (not self.notes or batch.notes != self.notes[-1][1]):
+                self.notes.append((time.time(), batch.notes))
+            for user, text in batch.messages[batch.streamed:]:  # whatever wasn't handed over while writing
+                self._add(user, text)
+        self._end()
+
+    # ---- timing: messages are placed as they arrive ----------------------------------------------
+
+    def _schedule(self, batch: Batch, trigger: str, spread: float = 0.0) -> None:
+        """Schedules a whole batch at once."""
+        n = len(batch.messages)
+        self._begin(trigger, spread, (n, n))
+        for user, text in batch.messages:
+            self._add(user, text)
+        self._end()
+
+    def _begin(self, trigger: str, spread: float, count: tuple[int, int]) -> None:
+        self._cur = {"bid": next(self._batch_ids), "voice": trigger == "voice", "count": count, "n": 0,
+                     "span": max(4.0, spread or float(self.cfg.chat.ambient_interval) * 0.9),
+                     "start": 0.0, "last": 0.0, "leftovers": []}
+
+    def _add(self, user: str, text: str) -> None:
+        """One message of the current batch, placed in time as soon as it's written."""
+        c = self._cur
+        if c is None or self.paused or user not in self.roster:
+            return
+        now = time.time()
+        if c["n"] == 0:
+            # Newer context goes first. A few unshown messages from the older batch still follow it,
+            # so what was already written isn't thrown away; the rest is dropped as stale.
+            c["leftovers"] = [] if self._drop_leftovers else [m for _, _, m in self._pending[:KEEP_LEFTOVERS]]
+            self._drop_leftovers = False
+            self._pending.clear()
+            c["start"] = now
+        i = c["n"]
+        if c["voice"] or i < BURST:
+            # Like people typing: the first right away, the next ones a moment apart.
+            due = now + random.uniform(0.15, 0.6) if i == 0 else max(now + 0.2, c["last"] + random.uniform(0.2, 1.2))
+        else:
+            # The rest of a "just watching" batch is spread over the gap until the next one.
+            lo, hi = c["count"]
+            rest = max(1.0, (lo + hi) / 2 - BURST)
+            step = c["span"] / (rest + 1)
+            due = max(now + 0.3, c["last"] + 0.3, c["start"] + step * (i - BURST + 1) + random.uniform(-0.3, 0.3) * step)
+        c["last"] = due
+        c["n"] += 1
+        self._pending.append((due, c["bid"], {"user": user, "text": text}))
+        self._deliver_wake.set()
+
+    def _cancel(self) -> None:
+        """Drops the current batch's messages that haven't been shown yet."""
+        if self._cur:
+            bid = self._cur["bid"]
+            self._pending = [p for p in self._pending if p[1] != bid]
+
+    def _end(self) -> None:
+        c, self._cur = self._cur, None
+        if not c or not c["leftovers"]:
+            return
+        t = max(c["last"], time.time())
+        for msg in c["leftovers"]:
+            t += random.uniform(1.5, 4.0)
+            self._pending.append((t, c["bid"], msg))
+        self._deliver_wake.set()
+
+    async def _deliver_loop(self) -> None:
+        while True:
+            if not self._pending:
+                self._deliver_wake.clear()
+                await self._deliver_wake.wait()
+                continue
+            due, bid, msg = self._pending[0]
+            delay = due - time.time()
+            if delay > 0:
+                self._deliver_wake.clear()
+                try:
+                    await asyncio.wait_for(self._deliver_wake.wait(), timeout=delay)
+                except asyncio.TimeoutError:
+                    pass
+                continue  # the queue may have changed while we waited
+            self._pending.pop(0)
+            await self.show(msg["user"], msg["text"])
+
+    async def show(self, user: str, text: str) -> None:
+        v = self.roster.get(user)
+        if v is None:
+            return
+        event = {"type": "chat", "id": next(self._msg_ids), "t": time.time(), "text": text, **v.public()}
+        self.chat_log.append((user, text))
+        self.history.append(event)
+        await self.hub.broadcast(event)
+
+    # ---- status for the control panel ------------------------------------------------
+
+    def status(self) -> dict:
+        u = self.brain.usage
+        return {
+            "type": "status",
+            "brain": self.brain.status,
+            "mode": self.brain.name,
+            "billing": getattr(self.brain, "billing", "api"),
+            "stopped": bool(getattr(self.brain, "cooling_down", False)),
+            "plan_usage": getattr(self.brain, "plan_usage", ""),
+            "plan_warning": getattr(self.brain, "plan_warning", ""),
+            "screen": self.grabber.status,
+            "paused": self.paused,
+            "speed": self.speed,
+            "moods": self.moods,
+            "glaze": self.glaze,
+            "uptime": time.time() - self.started,
+            "calls": u.calls,
+            "errors": u.errors,
+            "cost": round(u.cost, 4),
+            "tokens_in": u.input_tokens + u.cache_read + u.cache_write,
+            "tokens_out": u.output_tokens,
+            "latency": round(u.last_latency, 2),
+            "first_latency": round(getattr(u, "first_latency", 0.0) or u.last_latency, 2),
+            "notes": [n for _, n in list(self.notes)[-5:]],
+            "has_shot": self.last_shot is not None,
+        }
+
+    async def push_status(self) -> None:
+        await self.hub.to_panels(self.status())

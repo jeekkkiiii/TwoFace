@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat overlay</title>
+<!--
+  OBS Browser Source. Options go in the URL, for example:
+    http://localhost:8765/overlay?theme=clean&size=22&fade=45
+  theme   glass (default) | clean | light | bubble
+  size    font size in px (default 18)
+  fade    seconds before a message fades out, 0 = never (default 0)
+  max     most messages kept on screen (default 40)
+  header  optional title shown above chat, e.g. header=Chat
+  badges  0 to hide badges
+-->
+<style>
+  :root {
+    --size: 18px;
+    --gap: 6px;
+    --font: "Inter", "Segoe UI", "Roboto", "Helvetica Neue", Arial, sans-serif;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+  }
+  #wrap {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    font-family: var(--font);
+    font-size: var(--size);
+    line-height: 1.35;
+  }
+  #header {
+    display: none;
+    margin: 12px 12px 0;
+    padding: 6px 12px;
+    font-weight: 700;
+    font-size: 0.8em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #fff;
+    background: rgba(11, 12, 16, 0.72);
+    border-left: 3px solid #a855f7;
+    border-radius: 8px;
+    align-self: flex-start;
+  }
+  #chat {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: var(--gap);
+    padding: 12px;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 48px);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 48px);
+  }
+  .msg {
+    flex-shrink: 0;
+    overflow-wrap: anywhere;
+    animation: in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .msg.replay { animation: none; }
+  .msg.out { animation: out 0.6s ease forwards; }
+  .name { font-weight: 700; }
+  .colon { opacity: 0.7; margin-right: 0.3em; }
+  .badges { display: inline-flex; gap: 3px; margin-right: 5px; vertical-align: -0.18em; }
+  .badge { width: 1.05em; height: 1.05em; border-radius: 4px; display: inline-grid; place-items: center; }
+  .badge svg { width: 72%; height: 72%; fill: #fff; }
+  .badge.mod { background: #0891b2; }
+  .badge.vip { background: #c026d3; }
+  .badge.sub { background: #7c3aed; }
+  .mention { font-weight: 700; }
+
+  /* glass: dark see-through cards */
+  .theme-glass .msg {
+    color: #f3f3f7;
+    background: rgba(11, 12, 16, 0.66);
+    padding: 6px 11px;
+    border-radius: 10px;
+    align-self: flex-start;
+    max-width: calc(100% - 22px);
+  }
+  /* clean: just text with an outline, no boxes */
+  .theme-clean .msg {
+    color: #fff;
+    text-shadow: 0 0 2px #000, 0 1px 3px #000, 0 0 6px rgba(0, 0, 0, 0.6);
+  }
+  /* light: white cards */
+  .theme-light .msg {
+    color: #1d1f2e;
+    background: rgba(255, 255, 255, 0.92);
+    padding: 6px 11px;
+    border-radius: 10px;
+    align-self: flex-start;
+    max-width: calc(100% - 22px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  }
+  .theme-light .name { filter: brightness(0.62) saturate(1.4); }
+  /* bubble: name above a chat bubble */
+  .theme-bubble .msg { align-self: flex-start; max-width: calc(100% - 22px); }
+  .theme-bubble .head { display: block; font-size: 0.78em; margin: 0 0 2px 4px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
+  .theme-bubble .colon { display: none; }
+  .theme-bubble .text {
+    display: inline-block;
+    color: #f3f3f7;
+    background: rgba(29, 31, 46, 0.82);
+    padding: 6px 12px;
+    border-radius: 4px 14px 14px 14px;
+  }
+
+  @keyframes in {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes out {
+    to { opacity: 0; transform: translateX(-8px); }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="header"></div>
+  <div id="chat" aria-live="polite"></div>
+</div>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const theme = ["glass", "clean", "light", "bubble"].includes(params.get("theme")) ? params.get("theme") : "glass";
+  const fade = Math.max(0, Number(params.get("fade") || 0));
+  const max = Math.max(5, Number(params.get("max") || 40));
+  const showBadges = params.get("badges") !== "0";
+  const size = Number(params.get("size") || 18);
+
+  document.getElementById("wrap").classList.add("theme-" + theme);
+  document.documentElement.style.setProperty("--size", size + "px");
+  if (params.get("header")) {
+    const h = document.getElementById("header");
+    h.textContent = params.get("header");
+    h.style.display = "block";
+  }
+  const chat = document.getElementById("chat");
+
+  const ICONS = {
+    mod: '<svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5.2-3.4 9.4-8 11-4.6-1.6-8-5.8-8-11V5z"/></svg>',
+    vip: '<svg viewBox="0 0 24 24"><path d="M12 2l9 8-9 12-9-12z"/></svg>',
+    sub: '<svg viewBox="0 0 24 24"><path d="M12 2l3 6.9 7.5.7-5.7 5 1.7 7.4L12 18.1 5.5 22l1.7-7.4-5.7-5 7.5-.7z"/></svg>',
+  };
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  // Message text as DOM nodes (never innerHTML), with @mentions in bold.
+  function textNodes(text) {
+    const span = el("span", "text");
+    for (const part of text.split(/(@\w+)/g)) {
+      if (!part) continue;
+      span.appendChild(part.startsWith("@") ? el("span", "mention", part) : document.createTextNode(part));
+    }
+    return span;
+  }
+
+  function add(ev) {
+    const msg = el("div", "msg" + (ev.replay ? " replay" : ""));
+    const head = el("span", "head");
+    if (showBadges && ev.badges && ev.badges.length) {
+      const b = el("span", "badges");
+      for (const kind of ev.badges) {
+        if (!ICONS[kind]) continue;
+        const i = el("span", "badge " + kind);
+        i.innerHTML = ICONS[kind];
+        b.appendChild(i);
+      }
+      head.appendChild(b);
+    }
+    const name = el("span", "name", ev.name);
+    name.style.color = ev.color;
+    head.appendChild(name);
+    head.appendChild(el("span", "colon", ":"));
+    msg.appendChild(head);
+    msg.appendChild(textNodes(ev.text));
+    chat.appendChild(msg);
+
+    while (chat.children.length > max) chat.firstElementChild.remove();
+    if (fade > 0) {
+      const age = ev.replay ? (Date.now() / 1000 - ev.t) : 0;
+      const left = fade - age;
+      if (left <= 0) { msg.remove(); return; }
+      setTimeout(() => {
+        msg.classList.add("out");
+        msg.addEventListener("animationend", () => msg.remove(), { once: true });
+      }, left * 1000);
+    }
+  }
+
+  let retry = 500;
+  function connect() {
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=overlay");
+    ws.onopen = () => { retry = 500; chat.replaceChildren(); };
+    ws.onmessage = (e) => {
+      const ev = JSON.parse(e.data);
+      if (ev.type === "chat") add(ev);
+      else if (ev.type === "clear") chat.replaceChildren();
+    };
+    ws.onclose = () => { setTimeout(connect, retry); retry = Math.min(retry * 2, 5000); };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

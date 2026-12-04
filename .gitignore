@@ -1,0 +1,9 @@
+# Your personal settings (may contain your OBS password or API key)
+config.toml
+
+.venv/
+__pycache__/
+*.pyc
+
+# What TwoFace writes when it runs from the desktop icon
+twoface.log

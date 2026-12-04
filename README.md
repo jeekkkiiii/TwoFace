@@ -1,1 +1,223 @@
-# OBS-Stream-Fake-Chat-module
+<p align="center"><img src="twoface/static/logo.svg" alt="TwoFace logo" width="160"></p>
+
+<h1 align="center">TwoFace</h1>
+
+An AI chat audience for your stream. Fake viewers type into a chat box on your stream, and they react to:
+
+- **what's on screen**: the game, a boss fight, your menu, a "be right back" screen,
+- **what you say**: ask "chat, left or right?" and a few seconds later they answer (and argue about it).
+
+Each viewer has a name, a colour, and a personality: a backseat gamer, a lurker who only says "lol", a friendly roaster, a newcomer asking questions, a mod who reminds you to drink water. They remember what happened earlier in the stream and refer back to it.
+
+![The chat overlay on top of a game (demo-mode messages)](docs/preview.png)
+
+It's handy for practising talking on stream, for keeping your energy up when nobody's watching yet, or just for fun.
+
+```
+ OBS  ── screenshot every few seconds ──┐
+                                         ├─►  TwoFace (runs on your PC)  ──►  Claude writes the messages
+ Mic  ── your voice → text (Whisper) ───┘                 │
+                                                          ▼
+                              Chat overlay in OBS (Browser Source) + control panel in your browser
+```
+
+---
+
+## What you need
+
+- **OBS Studio 28 or newer** (it has the WebSocket server built in).
+- **Python 3.11 or newer**: [python.org/downloads](https://www.python.org/downloads/). On Windows, tick **"Add python.exe to PATH"** in the installer.
+- **A Claude Pro, Max or Ultra subscription** with **Claude Code** installed (see step 2), or a Claude API account instead. Want to try it for free first? Use [demo mode](#try-it-free-first).
+- Headphones are best, so the mic doesn't pick up game audio and think it's you talking.
+
+## Setup
+
+### 1. Download this folder
+
+Click **Code → Download ZIP** on GitHub and unzip it somewhere, for example `Documents\TwoFace`.
+
+### 2. Connect it to your Claude subscription
+
+TwoFace uses your own Claude plan through **Claude Code**, Anthropic's command-line app. You sign in to Claude Code yourself, and TwoFace runs it in the background. TwoFace never sees or stores your login.
+
+1. Install Claude Code:
+   - **Windows** (PowerShell): `irm https://claude.ai/install.ps1 | iex`
+   - **Mac/Linux**: `curl -fsSL https://claude.ai/install.sh | bash`
+2. Open a **new** terminal, type `claude` and press Enter, then sign in with your Claude account in the browser window that opens. You can close Claude Code afterwards.
+
+That's it: `config.toml` uses `connection = "subscription"` by default.
+
+What you should know:
+- **It uses your plan's usage limits, and never costs extra.** TwoFace's messages come out of the same allowance as your Claude chats and Claude Code. Before you reach a limit, TwoFace stops asking Claude, then starts again by itself when the limit resets (see [Will it cost me extra?](#will-it-cost-me-extra)).
+- **It's for you only.** Anthropic's terms allow signing in to Claude Code with your own subscription. Don't share your Claude login or run this for other people on your plan.
+- TwoFace starts Claude Code with no tools, no plugins and no project files, and doesn't save these runs in your Claude Code history.
+- To answer quicker, TwoFace starts the next batch's Claude Code as soon as one batch is done. It waits, loaded, until chat needs it. Waiting doesn't use any of your allowance, so you may see an extra Claude Code in Task Manager.
+
+<details>
+<summary>Using a Claude API account instead</summary>
+
+Set `connection = "api"` in `config.toml`. Then either sign in with `ant auth login` (install `ant` from its [releases page](https://github.com/anthropics/anthropic-cli/releases), or `brew install anthropics/tap/ant` on Mac), or create a key at [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) and put it in `config.toml` as `api_key = "..."`. API usage is billed per use to your Console account, separately from any subscription.
+</details>
+
+### 3. Turn on OBS's WebSocket
+
+In OBS: **Tools → WebSocket Server Settings**. Tick **Enable WebSocket server**, then click **Show Connect Info** and copy the password into `config.toml`:
+
+```toml
+[obs]
+port = 4455
+password = "the password from OBS"
+```
+
+### 4. Start TwoFace
+
+- **Windows:** double-click `start.bat`. It puts a **TwoFace** icon on your desktop and opens the control panel in its own window. From then on, start TwoFace from the desktop icon.
+- **Mac/Linux:** run `./start.sh` in a terminal (or `./start.sh --app` for the control panel in its own window).
+
+The first launch takes a few minutes. It installs what it needs and downloads the speech-to-text model (about 150 MB). After that it starts in seconds.
+
+On Windows, TwoFace runs as one window: **closing the window stops TwoFace** (and the chat in OBS), so minimise it while you stream. Prefer the old terminal window? Run `start.bat --console`.
+
+### 5. Add the chat to OBS
+
+In OBS: **Sources → + → Browser**, then:
+
+- URL: `http://localhost:8765/overlay`
+- Width `420`, height `800` (or whatever fits your layout)
+
+Drag it where you want it. Done!
+
+### 6. The control panel
+
+On Windows it opens by itself as the TwoFace window. You can also open **http://localhost:8765/panel** in any browser. Here you can:
+
+- check that chat can see your screen (it shows the last screenshot) and hear you (mic level meter and "what chat heard you say"),
+- pause chat, make it talk now, clear it, or switch between quiet, normal and busy,
+- change chat's mood: cheerful, hype, troll, prank, roast and more, or a mix of several,
+- turn glazing on or off: on, chat showers you with compliments; off (the default), no flattery, just reactions,
+- type a line to chat instead of saying it (good for testing),
+- watch a running estimate of the cost, and how quickly chat answers (seconds until the first message goes up, and until the whole batch is written),
+- read TwoFace's messages, like which Claude account it's using or why it stopped.
+
+## Try it free first
+
+Run `start.bat --demo` (or `./start.sh --demo`). Chat uses canned lines instead of Claude: it doesn't see your screen and only loosely reacts to what you say, but you can set up the overlay and check your mic without spending anything.
+
+## Make it yours
+
+Everything is in `config.toml`, with comments. The most useful settings:
+
+| Setting | What it does |
+| --- | --- |
+| `streamer.name` | What chat calls you. |
+| `streamer.description` | A sentence or two about your stream, so chat sounds like they know you. |
+| `chat.mood` | Chat's mood: `cheerful`, `hype`, `wholesome`, `empathetic`, `chill`, `troll`, `prank`, `stupid`, `roast` or `brainrot`. Pick several for a mix, or leave it empty for normal chat. Change it live in the control panel. |
+| `chat.glaze` | `true`: chat showers you with praise. `false` (default): no flattery, just reactions. Also a button in the control panel. |
+| `chat.speed` | `quiet`, `normal` or `busy`. |
+| `viewers.count` / `viewers.seed` | How many viewers. Keep the same seed to get the same "regulars" every stream. |
+| `viewers.regulars` | Add your own named characters with their own personalities. |
+| `screen.source` | Point chat at one OBS source (like your Game Capture) instead of the whole scene. |
+| `voice.engine` | `whisper` (local, private), `browser` (Chrome/Edge speech recognition, nothing to download) or `off`. |
+| `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
+| `claude.model` | Which Claude model writes chat (see [Usage](#usage-and-costs)). |
+| `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
+| `claude.stop_at_percent` | Stop asking Claude when a plan limit reaches this % (default 95). |
+| `chat.when_stopped` | While stopped: `canned` (free pre-written lines) or `silent`. |
+| `chat.ambient_interval` | Seconds between batches while you're quiet (default 45). Each batch is spread over that time. |
+| `chat.talk_gap` | While you talk, chat answers your questions within seconds and everything else at most every this many seconds (default 12). |
+| `screen.max_size` | Screenshot size sent to Claude (default 1024). `1280` for tiny on-screen text, `768` to save more. |
+| `screen.resend_after` | While you talk, a new screenshot at most every this many seconds (default 15), unless the scene changes or you say "look". |
+
+**Overlay styles** go at the end of the Browser Source URL:
+
+- `?theme=clean`: just text with an outline. Also `bubble` and `light`. The default is `glass`.
+- `&size=22`: bigger text.
+- `&fade=45`: messages fade out after 45 seconds.
+- `&header=Chat`: a small title above chat.
+- `&badges=0`: hide the mod/VIP/subscriber badges.
+
+Example: `http://localhost:8765/overlay?theme=bubble&size=20&fade=60`
+
+## Usage and costs
+
+TwoFace asks Claude for a batch of messages about every 45 seconds while you're quiet. When you talk, chat answers questions and greetings within a few seconds, and gathers up everything else you say into one batch about every 12 seconds. That's roughly 80–300 requests per hour, depending on how much you talk. It's set up to use as little of your plan as it can without making chat worse:
+
+- **Screenshots only when they add something.** A 1024-pixel screenshot goes with each "just watching" batch. While you're talking, chat reuses what it saw a few seconds ago unless the scene changes or you say something like "look at this". A screen that hasn't changed is never sent again.
+- **Bigger, rarer batches.** Each batch writes enough messages for the next 45 seconds, with reactions to the screen first, so chat is just as busy with a third fewer requests.
+- **Short replies.** Claude answers in plain `name: message` lines instead of JSON (about half the tokens), and only updates its memory notes when something new happens.
+- **Slower on still screens.** On a BRB or starting-soon screen with nobody talking, chat slows to half speed, like real chat does.
+- **Chat's instructions are cached.** Claude Code reuses them between requests, so each request mostly costs the screenshot, the recent chat and the reply.
+
+### Will it cost me extra?
+
+**No.** With your subscription (the default), TwoFace only uses the usage that's already included in your plan. The one way a Claude plan can cost more is **usage credits**: an optional setting that lets you keep going past your limits and pay for what you use. Two things stop that from happening:
+
+1. **Keep usage credits off.** They're off unless you turned them on. Check at [claude.ai → Settings → Usage](https://claude.ai/settings/usage). With them off, hitting a limit just means Claude says "not right now" until it resets. Nothing is charged. This is the only switch that makes extra charges impossible, and the control panel warns you if it's on.
+2. **TwoFace's spending guard** (always on):
+   - It only runs if Claude Code is signed in with your Claude subscription. If Claude Code would bill an API key, a Console account, or a cloud provider instead, TwoFace refuses to start Claude chat and tells you why.
+   - It checks your plan usage (5-hour and weekly limits) when it starts and every few minutes after that, more often as you get close. These checks don't use any of your allowance.
+   - When any limit reaches **95%** (`claude.stop_at_percent`), it stops sending anything to Claude. It also stops right away if Claude Code reports that a limit is reached or that usage credits have started being used.
+   - While stopped, chat shows free canned lines (or nothing, with `chat.when_stopped = "silent"`). When the limit resets, TwoFace checks your usage again and switches Claude back on by itself.
+
+The control panel shows your plan usage ("5-hour limit 42% · weekly limit 18%") and, while stopped, why and roughly when it resets.
+
+### Making your plan last longer
+
+TwoFace's usage comes out of the same allowance as your Claude chats and Claude Code. How far that goes depends on your plan and the model; Max and Ultra go much further than Pro. To make it last longer:
+
+The defaults already keep usage low. If you want to stretch it further:
+
+- `claude.model = "sonnet"` uses noticeably less of your limit than Opus, with slightly plainer reactions. `"haiku"` uses far less, but its reactions are simpler.
+- Raise `chat.ambient_interval` to `60` and `chat.talk_gap` to `20`. Chat stays as busy, but reacts more slowly.
+- Set `screen.max_size = 768`. Fine for most games; small text gets harder to read.
+- Pause chat from the control panel when you're away. Nothing is sent while it's paused.
+
+The control panel shows how many batches chat has written, and what they would have cost at API prices, so you get a feel for how much you're using.
+
+**With an API account** (`connection = "api"`), the default Opus model costs roughly **US$0.50–1.60 per hour** (more the more you talk), Sonnet about half that, and Haiku a few cents. The panel shows a running estimate. Your Claude Console usage page has the exact numbers.
+
+## Tips
+
+- **Chat seeing itself:** if the chat overlay is in the scene chat watches, it can see its own messages. It's told to ignore them, but setting `screen.source` to your game or display capture source is cleaner.
+- **Talk to chat.** Questions get the best reactions: "chat, should I buy this?", "what do we name him?".
+- **Starting soon / BRB screens:** name your OBS scenes clearly ("Starting Soon", "BRB"). Chat sees the scene name and acts like it.
+- **Being upfront:** if real viewers start showing up, consider letting them know the chat box is AI, for example with `&header=AI chat`. Real viewers may try to talk to the fake ones, and some platforms have rules about faked engagement.
+
+## Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| Panel says "can't reach OBS" | OBS must be open, with Tools → WebSocket Server Settings → Enable ticked, and the port and password in `config.toml` must match. Restart TwoFace after changing the config. |
+| Panel says "Claude Code isn't installed" | Do [step 2](#2-connect-it-to-your-claude-subscription), then open a **new** terminal (or restart your PC) and start TwoFace again. If it still can't find it, put the full path to `claude.exe` in `claude.cli_path`. |
+| Panel says "isn't signed in" | Run `claude` in a terminal, sign in (or type `/login`), then restart TwoFace. Chat runs in demo mode until then. |
+| Panel says "Stopped to protect your plan" | A plan limit is at 95% or more. Nothing is sent to Claude until it resets, and then chat switches back on by itself. Next time, use a lighter model or slow chat down. |
+| Panel says Claude Code "is using an API key" or a cloud provider | Claude Code would bill that instead of your plan, so TwoFace won't use it. Run `claude`, type `/login`, choose your Claude subscription account, and remove any `ANTHROPIC_API_KEY` or `apiKeyHelper` you set up for Claude Code. |
+| Panel warns "Usage credits are ON" | Turn them off at claude.ai → Settings → Usage if you want extra charges to be impossible. |
+| Panel says your plan can't use a model | Set `claude.model = "sonnet"` in `config.toml`. |
+| (API account) "No Claude credentials found" or "credit balance is too low" | Sign in with `ant auth login` or set `api_key`, and add credits in the Claude Console under Billing. |
+| Chat doesn't hear me | Check the level meter in the panel while you talk. Pick the right mic with `voice.mic`, or raise `voice.sensitivity` (try `1.5`–`2`). |
+| Chat reacts to my keyboard or game sound | Lower `voice.sensitivity` (try `0.7`) and use headphones. |
+| The overlay is blank in OBS | Is TwoFace still running? Right-click the Browser Source → Refresh. |
+| The desktop icon does nothing | Wait a few seconds: the window opens once TwoFace has started. If it still doesn't, look in `twoface.log` in the TwoFace folder, or run `start.bat --console` to see what's wrong. |
+| The desktop icon stopped working after moving the folder | Double-click `start.bat` in the new place; it updates the icon. |
+| Port 8765 is already in use | Start with `--port 8790` and use that port in the URLs. |
+| Whisper is slow | Use `voice.whisper_model = "tiny.en"`, or `voice.device = "cuda"` with an NVIDIA GPU. |
+
+## For the curious
+
+```
+twoface/
+  __main__.py    starts everything
+  desktop.py     the desktop app: its own window, the desktop icon, no terminal
+  director.py    decides when chat talks and spaces messages out like real typing
+  brain.py       the Claude prompt, the API connection, and the demo-mode lines
+  moods.py       chat moods and glazing: what Claude is told, and the free lines for each
+  subscription.py  the subscription connection (runs Claude Code)
+  viewers.py     generates the viewers (names, colours, badges, personalities)
+  screen.py      screenshots from OBS or a monitor
+  voice.py       mic → sentences → text with faster-whisper
+  server.py      the local web server for the overlay and the control panel
+  static/        overlay.html and panel.html
+```
+
+Command-line options: `--demo`, `--list-mics`, `--port N`, `--config path`, `--verbose`.
