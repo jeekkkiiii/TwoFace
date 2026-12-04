@@ -32,11 +32,20 @@ TONES = {
     "roast": "Chat loves roasting the streamer: cheeky jokes about their plays and choices. Still affectionate, never cruel or personal.",
 }
 
-SPEEDS = {  # messages per ambient batch, messages when the streamer speaks
+SPEEDS = {  # (messages per 30 seconds of just watching, messages when the streamer speaks)
     "quiet": ((1, 3), (2, 4)),
     "normal": ((3, 6), (3, 7)),
     "busy": ((6, 10), (5, 10)),
 }
+
+
+def batch_size(speed: str, voice: bool, interval: float) -> tuple[int, int]:
+    """How many messages to ask for. Ambient batches grow with the gap so chat stays as busy."""
+    ambient, voiced = SPEEDS.get(speed, SPEEDS["normal"])
+    if voice:
+        return voiced
+    k = max(0.5, interval / 30)
+    return max(1, int(ambient[0] * k + 0.5)), max(1, int(ambient[1] * k + 0.5))
 
 
 @dataclass
@@ -45,11 +54,12 @@ class Context:
     stream_seconds: float
     scene: str
     image: bytes | None
-    screen_unchanged: bool
+    image_skipped: str  # why there's no picture this time: "unchanged", "recent", or "" (none/off)
     speech: list[str]
     recent_chat: list[tuple[str, str]]
     notes: list[tuple[float, str]]
     count: tuple[int, int]
+    spread: float = 0.0  # seconds the messages will be spread over (ambient batches)
 
 
 @dataclass
@@ -104,8 +114,9 @@ About the stream: {cfg.streamer.description or "a small, friendly stream."}
 Chat language: {cfg.streamer.language}
 Tone: {tone}
 
-Every few seconds you receive:
-- a screenshot of what is live on stream right now (a chat overlay may be visible in it; ignore the overlay),
+Every so often you receive:
+- a screenshot of what is live on stream right now (a chat overlay may be visible in it; ignore the overlay).
+  Not every time: when there's no new screenshot, the screen is about the same as before, so go by your notes and the chat,
 - what {who} just said out loud, from speech-to-text, so it may contain transcription mistakes,
 - the recent chat log,
 - your own short notes on what has happened on stream so far.
@@ -133,41 +144,22 @@ Stay in character:
 Viewers in chat (name [badges]: personality):
 {viewers}
 
-Reply with only a JSON object, no other text:
-{{"messages": [{{"user": "<a viewer's exact name>", "text": "<what they type>"}}], "notes": "<one short sentence>"}}
-- messages: the new chat messages in the order they appear.
-- notes: one short sentence about what is happening on stream right now, for your own memory."""
-
-
-def output_schema(roster: list[Viewer]) -> dict:
-    return {
-        "type": "object",
-        "properties": {
-            "messages": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "user": {"type": "string", "enum": [v.name for v in roster]},
-                        "text": {"type": "string"},
-                    },
-                    "required": ["user", "text"],
-                    "additionalProperties": False,
-                },
-            },
-            "notes": {"type": "string"},
-        },
-        "required": ["messages", "notes"],
-        "additionalProperties": False,
-    }
+Reply with only the new chat messages, one per line, in the order they appear, and nothing else:
+<a viewer's exact name>: <what they type>
+When what's happening on stream has changed since your latest note (new game, level, boss, scene, big moment),
+add one last line for your own memory, under 12 words:
+NOTE: <what's happening now>
+Leave the NOTE line out when nothing new happened."""
 
 
 def build_user_text(cfg, ctx: Context) -> str:
     who = cfg.streamer.name.strip() or "The streamer"
     parts = [f"Stream time: {_clock(ctx.stream_seconds)}" + (f" | OBS scene: {ctx.scene}" if ctx.scene else "")]
     if ctx.image is None:
-        parts.append("(The screen looks the same as a moment ago.)" if ctx.screen_unchanged
-                     else "(No view of the screen right now.)")
+        parts.append({
+            "unchanged": "(No new screenshot: the screen hasn't changed.)",
+            "recent": "(No new screenshot: the screen is about the same as a few seconds ago.)",
+        }.get(ctx.image_skipped, "(No view of the screen right now.)"))
     if ctx.notes:
         parts.append("Your notes so far:\n" + "\n".join(f"- [{_clock(t)}] {n}" for t, n in ctx.notes))
     if ctx.recent_chat:
@@ -181,7 +173,11 @@ def build_user_text(cfg, ctx: Context) -> str:
         parts.append(f"Write {lo} to {hi} new messages. Most of them react to what {who} just said.")
     else:
         parts.append(f"{who} hasn't said anything new.")
-        parts.append(f"Write {lo} to {hi} new messages.")
+        ask = f"Write {lo} to {hi} new messages."
+        if ctx.spread >= 20:
+            ask += (f" They'll appear one by one over the next {int(ctx.spread)} seconds,"
+                    " so put reactions to what's on screen right now first.")
+        parts.append(ask)
     return "\n\n".join(parts)
 
 
@@ -197,9 +193,36 @@ def user_content(cfg, ctx: Context) -> list[dict]:
     return content
 
 
+def _clean(text: str, limit: int) -> str:
+    return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
 def parse_reply(text: str, names: set[str], limit: int) -> Batch | None:
-    """Reads the JSON reply. Tolerates code fences or stray text around the object."""
-    text = text.strip()
+    """Reads "name: message" lines plus an optional "NOTE: ..." line. Ignores anything else
+    (code fences, a stray intro line, made-up names). Also accepts the older JSON form."""
+    batch = Batch()
+    lowered = {n.lower(): n for n in names}
+    for line in text.splitlines():
+        line = line.strip().strip("`").strip()
+        if line.startswith(("- ", "* ")):
+            line = line[2:]
+        user, sep, msg = line.partition(":")
+        if not sep:
+            continue
+        user = user.strip().strip("*@").strip()
+        if user.upper() == "NOTE":
+            batch.notes = _clean(msg, 200)
+            continue
+        user = user if user in names else lowered.get(user.lower(), "")
+        msg = _clean(msg, limit)
+        if user and msg:
+            batch.messages.append((user, msg))
+    if batch.messages or batch.notes:
+        return batch
+    return _parse_json(text, names, limit)
+
+
+def _parse_json(text: str, names: set[str], limit: int) -> Batch | None:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         return None
@@ -209,13 +232,12 @@ def parse_reply(text: str, names: set[str], limit: int) -> Batch | None:
         return None
     if not isinstance(data, dict):
         return None
-    batch = Batch(notes=str(data.get("notes", "")).strip()[:200])
+    batch = Batch(notes=_clean(str(data.get("notes") or ""), 200))
     for m in data.get("messages") or []:
-        if not isinstance(m, dict):
-            continue
-        user, msg = str(m.get("user", "")), re.sub(r"\s+", " ", str(m.get("text", ""))).strip()
-        if user in names and msg:
-            batch.messages.append((user, msg[:limit]))
+        if isinstance(m, dict) and str(m.get("user", "")) in names:
+            msg = _clean(str(m.get("text", "")), limit)
+            if msg:
+                batch.messages.append((str(m["user"]), msg))
     return batch
 
 
@@ -238,7 +260,6 @@ class ClaudeBrain:
         self.client = anthropic.AsyncAnthropic(api_key=key) if key else anthropic.AsyncAnthropic()
         # Frozen once per session so the prompt cache can reuse it on every call.
         self.system = [{"type": "text", "text": build_system_prompt(cfg, roster), "cache_control": {"type": "ephemeral"}}]
-        self.schema = output_schema(roster)
 
     async def generate(self, ctx: Context) -> Batch | None:
         content = user_content(self.cfg, ctx)
@@ -249,7 +270,7 @@ class ClaudeBrain:
                 max_tokens=8000,
                 system=self.system,
                 messages=[{"role": "user", "content": content}],
-                output_config={"effort": str(self.cfg.claude.effort), "format": {"type": "json_schema", "schema": self.schema}},
+                output_config={"effort": str(self.cfg.claude.effort)},
                 # If the model declines a request, the API retries it on Anthropic's recommended fallback model.
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",

@@ -114,6 +114,10 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
 | `claude.stop_at_percent` | Stop asking Claude when a plan limit reaches this % (default 95). |
 | `chat.when_stopped` | While stopped: `canned` (free pre-written lines) or `silent`. |
+| `chat.ambient_interval` | Seconds between batches while you're quiet (default 45). Each batch is spread over that time. |
+| `chat.talk_gap` | While you talk, chat answers your questions within seconds and everything else at most every this many seconds (default 12). |
+| `screen.max_size` | Screenshot size sent to Claude (default 1024). `1280` for tiny on-screen text, `768` to save more. |
+| `screen.resend_after` | While you talk, a new screenshot at most every this many seconds (default 15), unless the scene changes or you say "look". |
 
 **Overlay styles** go at the end of the Browser Source URL:
 
@@ -127,7 +131,13 @@ Example: `http://localhost:8765/overlay?theme=bubble&size=20&fade=60`
 
 ## Usage and costs
 
-Fake Chat asks Claude for new messages every ~30 seconds, plus once each time you finish a sentence. That's roughly 150–250 requests per hour of streaming, each with a small screenshot.
+Fake Chat asks Claude for a batch of messages about every 45 seconds while you're quiet. When you talk, chat answers questions and greetings within a few seconds, and gathers up everything else you say into one batch about every 12 seconds. That's roughly 80–300 requests per hour, depending on how much you talk. It's set up to use as little of your plan as it can without making chat worse:
+
+- **Screenshots only when they add something.** A 1024-pixel screenshot goes with each "just watching" batch. While you're talking, chat reuses what it saw a few seconds ago unless the scene changes or you say something like "look at this". A screen that hasn't changed is never sent again.
+- **Bigger, rarer batches.** Each batch writes enough messages for the next 45 seconds, with reactions to the screen first, so chat is just as busy with a third fewer requests.
+- **Short replies.** Claude answers in plain `name: message` lines instead of JSON (about half the tokens), and only updates its memory notes when something new happens.
+- **Slower on still screens.** On a BRB or starting-soon screen with nobody talking, chat slows to half speed, like real chat does.
+- **Chat's instructions are cached.** Claude Code reuses them between requests, so each request mostly costs the screenshot, the recent chat and the reply.
 
 ### Will it cost me extra?
 
@@ -146,14 +156,16 @@ The control panel shows your plan usage ("5-hour limit 42% · weekly limit 18%")
 
 Fake Chat's usage comes out of the same allowance as your Claude chats and Claude Code. How far that goes depends on your plan and the model; Max and Ultra go much further than Pro. To make it last longer:
 
-- `claude.model = "sonnet"` or `"haiku"` uses less of your limit than Opus. Haiku's reactions are simpler.
-- Raise `chat.ambient_interval` (say to `45` or `60`) so chat talks less often when you're quiet.
+The defaults already keep usage low. If you want to stretch it further:
+
+- `claude.model = "sonnet"` uses noticeably less of your limit than Opus, with slightly plainer reactions. `"haiku"` uses far less, but its reactions are simpler.
+- Raise `chat.ambient_interval` to `60` and `chat.talk_gap` to `20`. Chat stays as busy, but reacts more slowly.
+- Set `screen.max_size = 768`. Fine for most games; small text gets harder to read.
 - Pause chat from the control panel when you're away. Nothing is sent while it's paused.
-- The same screenshot is never re-sent when your screen hasn't changed (BRB screens, menus).
 
 The control panel shows how many batches chat has written, and what they would have cost at API prices, so you get a feel for how much you're using.
 
-**With an API account** (`connection = "api"`), the default Opus model costs roughly **US$3–4 per hour**, Sonnet about half that, and Haiku a few cents. The panel shows a running estimate. Your Claude Console usage page has the exact numbers.
+**With an API account** (`connection = "api"`), the default Opus model costs roughly **US$0.50–1.60 per hour** (more the more you talk), Sonnet about half that, and Haiku a few cents. The panel shows a running estimate. Your Claude Console usage page has the exact numbers.
 
 ## Tips
 

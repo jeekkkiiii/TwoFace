@@ -19,9 +19,10 @@ DEFAULTS: dict[str, Any] = {
     "chat": {
         "speed": "normal",
         "tone": "playful",
-        "ambient_interval": 30,
+        "ambient_interval": 45,
         "react_to_voice": True,
         "min_gap": 5,
+        "talk_gap": 12,
         "max_message_chars": 140,
         "when_stopped": "canned",
     },
@@ -30,8 +31,9 @@ DEFAULTS: dict[str, Any] = {
         "mode": "obs",
         "source": "",
         "monitor": 1,
-        "max_size": 1280,
+        "max_size": 1024,
         "skip_unchanged": True,
+        "resend_after": 15,
     },
     "obs": {"host": "localhost", "port": 4455, "password": ""},
     "voice": {

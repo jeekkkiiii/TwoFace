@@ -31,6 +31,7 @@ def _fingerprint(jpeg: bytes) -> list[int] | None:
 
 
 def looks_same(a: list[int] | None, b: list[int] | None) -> bool:
+    """True when two fingerprints are near-identical (a static screen, give or take a blinking cursor)."""
     if not a or not b or len(a) != len(b):
         return False
     diff = sum(abs(x - y) for x, y in zip(a, b)) / len(a)

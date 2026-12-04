@@ -17,7 +17,7 @@ language = "English"
 #   "api"           a Claude Console API account, billed per use (see api_key below).
 connection = "subscription"
 # Which Claude model writes the chat.
-#   claude-opus-5-5   best reactions; on "api" about US$3-4 per streamed hour at the default speed
+#   claude-opus-5-5   best reactions; on "api" about US$0.50-1.60 per streamed hour at the default speed
 #   claude-sonnet-5-5 about half that; uses your plan's limits more slowly
 #   claude-haiku-5-5  much lighter (a few cents per hour on "api"), simpler reactions
 # With "subscription" you can also write "opus", "sonnet" or "haiku".
@@ -40,13 +40,19 @@ stop_at_percent = 95
 speed = "normal"
 # Vibe: "wholesome" (all positive), "playful" (light teasing), or "roast" (chat roasts you, still friendly).
 tone = "playful"
-# Seconds between "just watching" batches of messages when you're not talking.
-# Lower = livelier chat but more usage.
-ambient_interval = 30
-# Chat reacts within a few seconds when you finish a sentence.
+# Seconds between "just watching" batches when you're not talking. Each batch is spread over
+# this time, so chat stays just as busy; a longer gap means fewer, bigger requests. Lower = chat
+# reacts to the screen sooner but uses more of your plan. When the screen hasn't changed for a
+# while (BRB, menus), chat slows down to up to twice this gap.
+ambient_interval = 45
+# Chat reacts when you talk.
 react_to_voice = true
-# Never ask Claude more often than this (seconds). Raise it to use less.
+# When you ask chat something, greet or thank them, or say "chat", they answer this many seconds
+# after their last batch (at the soonest). Never ask Claude more often than this.
 min_gap = 5
+# Everything else you say is gathered up and answered in one batch at most this often (seconds).
+# Real chat runs a few seconds behind the stream anyway. Lower = snappier, but more usage.
+talk_gap = 12
 # Longest message, in characters.
 max_message_chars = 140
 # What chat shows while Claude is stopped because your plan's limit is (nearly) used up:
@@ -77,10 +83,15 @@ mode = "obs"
 source = ""
 # Monitor number for mode = "monitor" (1 = main monitor).
 monitor = 1
-# Screenshots are shrunk to this many pixels on the long edge before being sent.
-max_size = 1280
-# Don't resend the picture when the screen hasn't changed (saves money on BRB screens).
+# Screenshots are shrunk to this many pixels on the long edge before being sent. Bigger pictures use
+# more of your plan: 1024 still shows game text and HUDs clearly. 1280 for tiny text, 768 to save more.
+max_size = 1024
+# Don't resend the picture when the screen hasn't changed (BRB screens, menus).
 skip_unchanged = true
+# While you're talking, send a new picture at most this often (seconds), unless the OBS scene
+# changes or you say something like "look" or "check this out". Chat still reacts to every
+# sentence; it just reuses what it saw a moment ago. 0 = a picture with every batch.
+resend_after = 15
 
 [obs]
 # OBS > Tools > WebSocket Server Settings: tick "Enable WebSocket server", then copy
