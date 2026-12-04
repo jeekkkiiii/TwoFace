@@ -11,3 +11,6 @@ mss>=9.0
 numpy>=1.26
 sounddevice>=0.4.6
 faster-whisper>=1.1
+
+# Hearing what your PC plays (game, videos, voice chat), if you switch PC sound on
+soundcard>=0.4.6

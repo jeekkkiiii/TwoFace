@@ -101,12 +101,14 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
                 "type": "hello",
                 "voice_engine": str(cfg.voice.engine).lower(),
                 "language": str(cfg.streamer.language),
-                "transcript": [{"t": t, "text": x} for t, x in d.transcript],
+                "transcript": [{"t": t, "text": x, "source": src} for t, x, src in d.transcript],
                 "port": int(cfg.server.port),
                 "moods": {name: about for name, (about, _, _) in MOODS.items()},
                 "log": list(hub.log),
             }))
             await ws.send_str(json.dumps(d.status()))
+            if voice_ref.get("pc") is not None:
+                await ws.send_str(json.dumps(voice_ref["pc"].panel_event()))
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT or role != "panel":
@@ -154,6 +156,12 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
             d.set_moods(parse_moods(cmd["value"]))
         elif kind == "glaze" and isinstance(cmd.get("value"), bool):
             d.set_glaze(cmd["value"])
+        elif kind == "pc_sound" and isinstance(cmd.get("value"), bool) and voice_ref.get("pc") is not None:
+            pc = voice_ref["pc"]
+            pc.set_enabled(cmd["value"])
+            if not cmd["value"]:
+                d.forget_pc_sound()
+            await hub.to_panels(pc.panel_event())
         await d.push_status()
 
     app.router.add_get("/", root)

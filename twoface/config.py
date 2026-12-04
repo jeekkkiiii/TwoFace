@@ -45,6 +45,8 @@ DEFAULTS: dict[str, Any] = {
         "device": "cpu",
         "sensitivity": 1.0,
         "pause_seconds": 0.7,
+        "pc_sound": False,
+        "pc_sound_device": "",
     },
     "server": {"host": "127.0.0.1", "port": 8765},
 }
