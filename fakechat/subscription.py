@@ -23,7 +23,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .brain import Batch, Context, Usage, build_system_prompt, parse_reply, user_content
+from .brain import Batch, Context, LineFeed, Usage, build_system_prompt, user_content
 from .viewers import Viewer
 
 log = logging.getLogger("fakechat.subscription")
@@ -82,6 +82,7 @@ def _epoch(value) -> float | None:
 class SubscriptionBrain:
     name = "claude"
     billing = "subscription"
+    streams = True  # hands messages over while Claude is still writing
 
     def __init__(self, cfg, roster: list[Viewer]):
         self.cfg = cfg
@@ -92,6 +93,7 @@ class SubscriptionBrain:
         self.auth_failed = False
         self.exe = find_claude(str(getattr(cfg.claude, "cli_path", "") or ""))
         self.status = f"ready (your Claude plan, {self.model})" if self.exe else INSTALL_HINT
+        self.partial = True  # ask Claude Code for the reply as it's written (older versions can't)
 
         # Spending guard state.
         self.account_ok = False
@@ -134,7 +136,7 @@ class SubscriptionBrain:
         return await asyncio.create_subprocess_exec(
             self.exe, *self._base_args(), *extra,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            cwd=self.workdir, env=self.env,
+            cwd=self.workdir, env=self.env, limit=1 << 22,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
 
@@ -276,7 +278,7 @@ class SubscriptionBrain:
 
     # ---- writing chat ------------------------------------------------------------------------------
 
-    async def generate(self, ctx: Context) -> Batch | None:
+    async def generate(self, ctx: Context, on_message=None) -> Batch | None:
         if self.exe is None:
             self._auth_problem(INSTALL_HINT)
             return None
@@ -294,33 +296,26 @@ class SubscriptionBrain:
             return None
 
         line = json.dumps({"type": "user", "message": {"role": "user", "content": user_content(self.cfg, ctx)}})
-        t0 = time.time()
-        proc = await self._spawn(["--effort", str(self.cfg.claude.effort),
-                                  "--system-prompt-file", str(self.prompt_file), "--max-turns", "1"])
-        try:
-            out, err = await asyncio.wait_for(proc.communicate((line + "\n").encode("utf-8")), timeout=120)
-        except asyncio.TimeoutError:
-            proc.kill()
-            self.usage.errors += 1
-            self.status = "Claude Code took too long to answer; skipping one batch."
-            return None
-
-        result = None
-        for raw in out.decode("utf-8", "replace").splitlines():
-            try:
-                event = json.loads(raw)
-            except json.JSONDecodeError:
+        while True:
+            feed = LineFeed(self.names, int(self.cfg.chat.max_message_chars), on_message)
+            t0 = time.time()
+            got = await self._run(line, feed)
+            if got is None:
+                return None
+            result, stderr, code = got
+            if result is None and self.partial and "include-partial-messages" in stderr:
+                # This Claude Code is too old to send the reply as it's written: ask again without it.
+                log.info("Claude Code can't stream replies; showing each batch once it's complete. "
+                         "`claude update` makes chat quicker.")
+                self.partial = False
                 continue
-            if event.get("type") == "rate_limit_event":
-                self._apply_rate_limit(event.get("rate_limit_info") or {})
-            elif event.get("type") == "result":
-                result = event
-        stderr = err.decode("utf-8", "replace").strip()
+            break
 
         if result is None:
-            self._failed(stderr or f"Claude Code exited with code {proc.returncode}")
+            self._failed(stderr or f"Claude Code exited with code {code}")
             return None
         self._count(result, time.time() - t0)
+        self.usage.first_latency = (feed.first_at - t0) if feed.first_at else self.usage.last_latency
         if result.get("is_error") or result.get("subtype") != "success":
             self._failed(str(result.get("result") or result.get("subtype") or stderr))
             return None
@@ -328,15 +323,63 @@ class SubscriptionBrain:
             self.status = "Claude skipped one batch (declined)."
             return None
 
-        batch = parse_reply(str(result.get("result") or ""), self.names, int(self.cfg.chat.max_message_chars))
+        batch = feed.batch(str(result.get("result") or ""))
         if batch is None:
             self.usage.errors += 1
             self.status = "Couldn't read Claude's reply; skipping one batch."
             return None
         # This answer was already paid for by your plan, so show it even if the guard just stopped.
         self.status = (self._stopped_status() if self.stop_reason else
-                       f"live on your Claude plan ({self.model}, {self.usage.last_latency:.1f}s per batch)")
+                       f"live on your Claude plan ({self.model}, first message in {self.usage.first_latency:.1f}s)")
         return batch
+
+    async def _run(self, line: str, feed: LineFeed) -> tuple[dict | None, str, int | None] | None:
+        """Runs Claude Code for one batch, passing the reply to `feed` as it's written.
+        Returns (result event or None, stderr, exit code), or None when it took too long."""
+        extra = ["--effort", str(self.cfg.claude.effort),
+                 "--system-prompt-file", str(self.prompt_file), "--max-turns", "1"]
+        if self.partial:
+            extra.append("--include-partial-messages")
+        proc = await self._spawn(extra)
+        assert proc.stdin and proc.stdout and proc.stderr
+        errors = asyncio.create_task(proc.stderr.read())
+        result = None
+
+        async def read():
+            nonlocal result
+            try:
+                proc.stdin.write((line + "\n").encode("utf-8"))
+                await proc.stdin.drain()
+                proc.stdin.close()
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # it exited straight away (say, an option it doesn't know): stderr says why
+            while raw := await proc.stdout.readline():
+                try:
+                    event = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                kind = event.get("type")
+                if kind == "stream_event":
+                    e = event.get("event") or {}
+                    delta = e.get("delta") or {}
+                    if e.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+                        feed.add(str(delta.get("text") or ""))
+                elif kind == "rate_limit_event":
+                    self._apply_rate_limit(event.get("rate_limit_info") or {})
+                elif kind == "result":
+                    result = event
+            await proc.wait()
+
+        try:
+            await asyncio.wait_for(read(), timeout=120)
+        except asyncio.TimeoutError:
+            proc.kill()
+            errors.cancel()
+            self.usage.errors += 1
+            self.status = "Claude Code took too long to answer; skipping one batch."
+            return None
+        stderr = (await errors).decode("utf-8", "replace").strip()
+        return result, stderr, proc.returncode
 
     def _count(self, result: dict, latency: float) -> None:
         u = result.get("usage") or {}

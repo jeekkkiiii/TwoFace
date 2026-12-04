@@ -90,7 +90,7 @@ Go to **http://localhost:8765/panel** in your browser. Here you can:
 - pause chat, make it talk now, clear it, or switch between quiet, normal and busy,
 - change chat's mood: cheerful, hype, troll, prank, roast and more, or a mix of several,
 - type a line to chat instead of saying it (good for testing),
-- watch a running estimate of the cost.
+- watch a running estimate of the cost, and how quickly chat answers (seconds until the first message goes up, and until the whole batch is written).
 
 ## Try it free first
 

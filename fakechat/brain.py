@@ -65,6 +65,7 @@ class Context:
 class Batch:
     messages: list[tuple[str, str]] = field(default_factory=list)  # (username, text)
     notes: str = ""
+    streamed: int = 0  # how many of the messages were already handed over while Claude was writing
 
 
 @dataclass
@@ -76,6 +77,7 @@ class Usage:
     cache_write: int = 0
     cost: float = 0.0
     last_latency: float = 0.0
+    first_latency: float = 0.0  # seconds until the first message of the last batch was written
     errors: int = 0
 
     def add(self, model: str, u, latency: float) -> None:
@@ -200,29 +202,78 @@ def _clean(text: str, limit: int) -> str:
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
+def parse_line(line: str, names: set[str], lowered: dict[str, str], limit: int) -> tuple[str, str] | None:
+    """One reply line: (viewer name, message), ("NOTE", note), or None for anything else
+    (code fences, a stray intro line, made-up names)."""
+    line = line.strip().strip("`").strip()
+    if line.startswith(("- ", "* ")):
+        line = line[2:]
+    user, sep, msg = line.partition(":")
+    if not sep:
+        return None
+    user = user.strip().strip("*@").strip()
+    if user.upper() == "NOTE":
+        return "NOTE", _clean(msg, 200)
+    user = user if user in names else lowered.get(user.lower(), "")
+    msg = _clean(msg.strip().lstrip("*").strip(), limit)
+    return (user, msg) if user and msg else None
+
+
 def parse_reply(text: str, names: set[str], limit: int) -> Batch | None:
-    """Reads "name: message" lines plus an optional "NOTE: ..." line. Ignores anything else
-    (code fences, a stray intro line, made-up names). Also accepts the older JSON form."""
+    """Reads "name: message" lines plus an optional "NOTE: ..." line. Also accepts the older JSON form."""
     batch = Batch()
     lowered = {n.lower(): n for n in names}
     for line in text.splitlines():
-        line = line.strip().strip("`").strip()
-        if line.startswith(("- ", "* ")):
-            line = line[2:]
-        user, sep, msg = line.partition(":")
-        if not sep:
-            continue
-        user = user.strip().strip("*@").strip()
-        if user.upper() == "NOTE":
-            batch.notes = _clean(msg, 200)
-            continue
-        user = user if user in names else lowered.get(user.lower(), "")
-        msg = _clean(msg, limit)
-        if user and msg:
-            batch.messages.append((user, msg))
+        got = parse_line(line, names, lowered, limit)
+        if got and got[0] == "NOTE":
+            batch.notes = got[1]
+        elif got:
+            batch.messages.append(got)
     if batch.messages or batch.notes:
         return batch
     return _parse_json(text, names, limit)
+
+
+class LineFeed:
+    """Turns Claude's text into chat messages while it's still being written: each message is handed
+    over as soon as its line is complete. `sent` counts them, in order."""
+
+    def __init__(self, names: set[str], limit: int, on_message=None):
+        self.names, self.limit, self.on_message = names, limit, on_message
+        self.lowered = {n.lower(): n for n in names}
+        self.text = ""
+        self.sent = 0
+        self.first_at = 0.0
+        self._buf = ""
+
+    def add(self, piece: str) -> None:
+        self.text += piece
+        *lines, self._buf = (self._buf + piece).split("\n")
+        for line in lines:
+            self._line(line)
+
+    def finish(self) -> None:
+        """The last line has no newline after it."""
+        if self._buf:
+            self._line(self._buf)
+            self._buf = ""
+
+    def _line(self, line: str) -> None:
+        got = parse_line(line, self.names, self.lowered, self.limit)
+        if got and got[0] != "NOTE":
+            if not self.first_at:
+                self.first_at = time.time()
+            if self.on_message:
+                self.on_message(*got)
+                self.sent += 1
+
+    def batch(self, final_text: str = "") -> Batch | None:
+        """The whole reply. What was streamed wins, so it matches what was already handed over."""
+        self.finish()
+        batch = parse_reply(self.text if self.text.strip() else final_text, self.names, self.limit)
+        if batch is not None:
+            batch.streamed = min(self.sent, len(batch.messages))
+        return batch
 
 
 def _parse_json(text: str, names: set[str], limit: int) -> Batch | None:
@@ -249,6 +300,7 @@ class ClaudeBrain:
 
     name = "claude"
     billing = "api"
+    streams = True  # hands messages over while Claude is still writing
 
     def __init__(self, cfg, roster: list[Viewer]):
         self.cfg = cfg
@@ -264,11 +316,12 @@ class ClaudeBrain:
         # Frozen once per session so the prompt cache can reuse it on every call.
         self.system = [{"type": "text", "text": build_system_prompt(cfg, roster), "cache_control": {"type": "ephemeral"}}]
 
-    async def generate(self, ctx: Context) -> Batch | None:
+    async def generate(self, ctx: Context, on_message=None) -> Batch | None:
         content = user_content(self.cfg, ctx)
+        feed = LineFeed(self.names, int(self.cfg.chat.max_message_chars), on_message)
         t0 = time.time()
         try:
-            resp = await self.client.beta.messages.create(
+            async with self.client.beta.messages.stream(
                 model=self.model,
                 max_tokens=8000,
                 system=self.system,
@@ -277,7 +330,10 @@ class ClaudeBrain:
                 # If the model declines a request, the API retries it on Anthropic's recommended fallback model.
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
-            )
+            ) as stream:
+                async for piece in stream.text_stream:
+                    feed.add(piece)
+                resp = await stream.get_final_message()
         except anthropic.AuthenticationError:
             self._auth_problem("Claude rejected the API key. Check claude.api_key / ANTHROPIC_API_KEY, or run `ant auth login`.")
             return None
@@ -309,6 +365,7 @@ class ClaudeBrain:
             raise
 
         self.usage.add(self.model, resp.usage, time.time() - t0)
+        self.usage.first_latency = (feed.first_at - t0) if feed.first_at else self.usage.last_latency
         if resp.stop_reason == "refusal":
             self.status = "Claude skipped one batch (declined)."
             return None
@@ -316,13 +373,12 @@ class ClaudeBrain:
             self.status = "A batch was cut off; skipping it."
             return None
 
-        text = "".join(b.text for b in resp.content if b.type == "text")
-        batch = parse_reply(text, self.names, int(self.cfg.chat.max_message_chars))
+        batch = feed.batch("".join(b.text for b in resp.content if b.type == "text"))
         if batch is None:
             self.usage.errors += 1
             self.status = "Couldn't read Claude's reply; skipping one batch."
             return None
-        self.status = f"live ({resp.model}, {self.usage.last_latency:.1f}s per batch)"
+        self.status = f"live ({resp.model}, first message in {self.usage.first_latency:.1f}s)"
         return batch
 
     def _auth_problem(self, message: str) -> None:

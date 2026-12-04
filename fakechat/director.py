@@ -26,6 +26,7 @@ SCREEN_WORDS = re.compile(
     r"\b(look|looking|see|watch|check|screen|show|showing|this one|that one|over here|over there|right here)\b"
     r"|what'?s (that|this)|what is (that|this)", re.I)
 KEEP_LEFTOVERS = 3  # unshown messages from an older batch that still get shown after a newer one
+BURST = 2  # a "just watching" batch shows its first few reactions straight away, then spreads out the rest
 
 
 class Director:
@@ -59,7 +60,8 @@ class Director:
         self._hold_until = 0.0  # a forced batch waits until then (moods still being clicked)
         self._drop_leftovers = False  # the mood changed: don't show the older batch's leftovers
         self._wake = asyncio.Event()
-        self._pending: list[tuple[float, int, dict]] = []  # (due time, batch id, message)
+        self._pending: list[tuple[float, int, dict]] = []  # (due time, batch id, message), in time order
+        self._cur: dict | None = None  # the batch being written right now
         self._batch_ids = itertools.count(1)
         self._msg_ids = itertools.count(1)
         self._deliver_wake = asyncio.Event()
@@ -193,7 +195,14 @@ class Director:
             spread=spread,
             moods=list(self.moods),
         )
-        batch = await self.brain.generate(ctx)
+        self._begin(trigger, spread, ctx.count)
+        if getattr(self.brain, "streams", False):
+            # Each message goes up as soon as Claude has written it, not when the whole batch is done.
+            batch = await self.brain.generate(ctx, on_message=self._add)
+        else:
+            batch = await self.brain.generate(ctx)
+        if batch is None:
+            self._cancel()  # it failed partway: don't show the rest of what it started
 
         if batch is None and getattr(self.brain, "auth_failed", False):
             # No working Claude login: keep the overlay alive with demo chat and say why in the panel.
@@ -205,40 +214,70 @@ class Director:
                 and str(self.cfg.chat.when_stopped).lower() != "silent"):
             # Claude is stopped to protect your plan: free canned lines keep chat alive.
             batch = await self._filler.generate(ctx)
-        if not batch:
-            return
-        if batch.notes and (not self.notes or batch.notes != self.notes[-1][1]):
-            self.notes.append((time.time(), batch.notes))
-        self._schedule(batch, trigger, spread)
+        if batch:
+            if batch.notes and (not self.notes or batch.notes != self.notes[-1][1]):
+                self.notes.append((time.time(), batch.notes))
+            for user, text in batch.messages[batch.streamed:]:  # whatever wasn't handed over while writing
+                self._add(user, text)
+        self._end()
+
+    # ---- timing: messages are placed as they arrive ----------------------------------------------
 
     def _schedule(self, batch: Batch, trigger: str, spread: float = 0.0) -> None:
-        if not batch.messages:
-            return
-        bid = next(self._batch_ids)
-        # Newer context goes first. A few unshown messages from the older batch still follow it,
-        # so what was already written isn't thrown away; the rest is dropped as stale.
-        leftovers = [] if self._drop_leftovers else [m for _, _, m in self._pending[:KEEP_LEFTOVERS]]
-        self._drop_leftovers = False
-        self._pending.clear()
-        now = time.time()
+        """Schedules a whole batch at once."""
         n = len(batch.messages)
-        if trigger == "voice":
-            t = now + random.uniform(0.3, 1.2)
-            times = []
-            for _ in range(n):
-                times.append(t)
-                t += random.uniform(0.25, 1.8)
+        self._begin(trigger, spread, (n, n))
+        for user, text in batch.messages:
+            self._add(user, text)
+        self._end()
+
+    def _begin(self, trigger: str, spread: float, count: tuple[int, int]) -> None:
+        self._cur = {"bid": next(self._batch_ids), "voice": trigger == "voice", "count": count, "n": 0,
+                     "span": max(4.0, spread or float(self.cfg.chat.ambient_interval) * 0.9),
+                     "start": 0.0, "last": 0.0, "leftovers": []}
+
+    def _add(self, user: str, text: str) -> None:
+        """One message of the current batch, placed in time as soon as it's written."""
+        c = self._cur
+        if c is None or self.paused or user not in self.roster:
+            return
+        now = time.time()
+        if c["n"] == 0:
+            # Newer context goes first. A few unshown messages from the older batch still follow it,
+            # so what was already written isn't thrown away; the rest is dropped as stale.
+            c["leftovers"] = [] if self._drop_leftovers else [m for _, _, m in self._pending[:KEEP_LEFTOVERS]]
+            self._drop_leftovers = False
+            self._pending.clear()
+            c["start"] = now
+        i = c["n"]
+        if c["voice"] or i < BURST:
+            # Like people typing: the first right away, the next ones a moment apart.
+            due = now + random.uniform(0.15, 0.6) if i == 0 else max(now + 0.2, c["last"] + random.uniform(0.2, 1.2))
         else:
-            span = max(4.0, spread or float(self.cfg.chat.ambient_interval) * 0.9)
-            step = span / (n + 1)
-            times = [now + step * (i + 1) + random.uniform(-0.4, 0.4) * step for i in range(n)]
-        times.sort()
-        for due, (user, text) in zip(times, batch.messages):
-            self._pending.append((due, bid, {"user": user, "text": text}))
-        t = times[-1]
-        for msg in leftovers:
+            # The rest of a "just watching" batch is spread over the gap until the next one.
+            lo, hi = c["count"]
+            rest = max(1.0, (lo + hi) / 2 - BURST)
+            step = c["span"] / (rest + 1)
+            due = max(now + 0.3, c["last"] + 0.3, c["start"] + step * (i - BURST + 1) + random.uniform(-0.3, 0.3) * step)
+        c["last"] = due
+        c["n"] += 1
+        self._pending.append((due, c["bid"], {"user": user, "text": text}))
+        self._deliver_wake.set()
+
+    def _cancel(self) -> None:
+        """Drops the current batch's messages that haven't been shown yet."""
+        if self._cur:
+            bid = self._cur["bid"]
+            self._pending = [p for p in self._pending if p[1] != bid]
+
+    def _end(self) -> None:
+        c, self._cur = self._cur, None
+        if not c or not c["leftovers"]:
+            return
+        t = max(c["last"], time.time())
+        for msg in c["leftovers"]:
             t += random.uniform(1.5, 4.0)
-            self._pending.append((t, bid, msg))
+            self._pending.append((t, c["bid"], msg))
         self._deliver_wake.set()
 
     async def _deliver_loop(self) -> None:
@@ -291,6 +330,7 @@ class Director:
             "tokens_in": u.input_tokens + u.cache_read + u.cache_write,
             "tokens_out": u.output_tokens,
             "latency": round(u.last_latency, 2),
+            "first_latency": round(getattr(u, "first_latency", 0.0) or u.last_latency, 2),
             "notes": [n for _, n in list(self.notes)[-5:]],
             "has_shot": self.last_shot is not None,
         }

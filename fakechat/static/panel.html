@@ -137,7 +137,7 @@
       <div class="stats">
         <div class="stat"><b id="c-cost">$0.00</b><span id="c-cost-label">estimated cost</span></div>
         <div class="stat"><b id="c-calls">0</b><span>batches written</span></div>
-        <div class="stat"><b id="c-lat">-</b><span>seconds per batch</span></div>
+        <div class="stat"><b id="c-lat">-</b><span>seconds to first message / whole batch</span></div>
         <div class="stat"><b id="c-tok">0</b><span>tokens in / out</span></div>
       </div>
     </section>
@@ -225,7 +225,7 @@
       $("c-cost-label").textContent = "estimated cost";
     }
     $("c-calls").textContent = s.calls + (s.errors ? ` (${s.errors} failed)` : "");
-    $("c-lat").textContent = s.latency ? s.latency.toFixed(1) : "-";
+    $("c-lat").textContent = s.latency ? `${s.first_latency.toFixed(1)} / ${s.latency.toFixed(1)}` : "-";
     $("c-tok").textContent = `${(s.tokens_in / 1000).toFixed(1)}k / ${(s.tokens_out / 1000).toFixed(1)}k`;
     const notes = $("notes"); notes.replaceChildren();
     if (!s.notes.length) notes.appendChild(Object.assign(document.createElement("li"), { className: "empty", textContent: "Nothing yet." }));
