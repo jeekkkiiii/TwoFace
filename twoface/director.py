@@ -275,7 +275,9 @@ class Director:
         # watch and react like viewers of a video. "ambient": you're quiet.
         trigger = ("voice" if to_chat else "talk") if speech else "ambient"
 
-        shot = await self.grabber.grab()
+        # Just watching: a smaller picture is plenty, so ask for only that much (less work for OBS).
+        size = int(self.cfg.screen.max_size) if speech else int(self.cfg.screen.ambient_max_size)
+        shot = await self.grabber.grab(size)
         if shot is not None:
             self.last_shot = shot
         if shot is not None and shot.live is False and bool(self.cfg.chat.only_when_live):
@@ -459,6 +461,7 @@ class Director:
             "first_latency": round(getattr(u, "first_latency", 0.0) or u.last_latency, 2),
             "notes": [n for _, n in list(self.notes)[-5:]],
             "has_shot": self.last_shot is not None,
+            "shot_t": self.last_shot.taken_at if self.last_shot is not None else 0,
         }
 
     async def push_status(self) -> None:

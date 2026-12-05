@@ -61,7 +61,8 @@ class Grabber:
 
     status = "off"
 
-    async def grab(self) -> Shot | None:
+    async def grab(self, size: int | None = None) -> Shot | None:
+        """A screenshot at most `size` pixels on the long edge (default: screen.max_size)."""
         return None
 
 
@@ -79,7 +80,7 @@ class ObsGrabber(Grabber):
 
         return obs.ReqClient(host=self.host, port=self.port, password=self.password, timeout=3)
 
-    def _grab_sync(self) -> Shot | None:
+    def _grab_sync(self, size: int) -> Shot | None:
         if self._client is None:
             if time.time() < self._next_try:
                 return None
@@ -98,7 +99,9 @@ class ObsGrabber(Grabber):
         try:
             scene = self._client.get_current_program_scene().current_program_scene_name
             target = self.source or scene
-            resp = self._client.get_source_screenshot(target, "jpg", self.max_size, self.max_size, 70)
+            # OBS draws the screenshot on the graphics card and copies it back: asking for the size we need,
+            # not more, keeps that copy small (a 512 px picture is a quarter of a 1024 px one).
+            resp = self._client.get_source_screenshot(target, "jpg", size, size, 70)
             data = resp.image_data
             if "," in data:
                 data = data.split(",", 1)[1]
@@ -121,8 +124,8 @@ class ObsGrabber(Grabber):
             self._next_try = time.time() + 5
             return None
 
-    async def grab(self) -> Shot | None:
-        return await asyncio.to_thread(self._grab_sync)
+    async def grab(self, size: int | None = None) -> Shot | None:
+        return await asyncio.to_thread(self._grab_sync, size or self.max_size)
 
 
 class MonitorGrabber(Grabber):
@@ -131,7 +134,7 @@ class MonitorGrabber(Grabber):
         self.max_size = max_size
         self.status = f"watching monitor {monitor}"
 
-    def _grab_sync(self) -> Shot | None:
+    def _grab_sync(self, size: int) -> Shot | None:
         try:
             import mss
             from PIL import Image
@@ -141,7 +144,7 @@ class MonitorGrabber(Grabber):
                 idx = self.monitor if 0 < self.monitor < len(mons) else 1
                 raw = sct.grab(mons[idx])
             im = Image.frombytes("RGB", raw.size, raw.rgb)
-            im.thumbnail((self.max_size, self.max_size))
+            im.thumbnail((size, size))
             buf = io.BytesIO()
             im.save(buf, "JPEG", quality=70)
             self.status = f"watching monitor {idx}"
@@ -151,8 +154,8 @@ class MonitorGrabber(Grabber):
             self.status = f"screenshot failed: {e}"
             return None
 
-    async def grab(self) -> Shot | None:
-        return await asyncio.to_thread(self._grab_sync)
+    async def grab(self, size: int | None = None) -> Shot | None:
+        return await asyncio.to_thread(self._grab_sync, size or self.max_size)
 
 
 def make_grabber(cfg) -> Grabber:

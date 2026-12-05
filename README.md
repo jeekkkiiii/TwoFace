@@ -75,7 +75,7 @@ password = "the password from OBS"
 - **Windows:** double-click `start.bat`. It puts a **TwoFace** icon on your desktop and opens the control panel in its own window. From then on, start TwoFace from the desktop icon.
 - **Mac/Linux:** run `./start.sh` in a terminal (or `./start.sh --app` for the control panel in its own window).
 
-The first launch takes a few minutes. It installs what it needs and downloads the speech-to-text model (about 500 MB, or 1.6 GB with an NVIDIA graphics card). After that it starts in seconds.
+The first launch takes a few minutes. It installs what it needs and downloads the speech-to-text model (about 500 MB). After that it starts in seconds.
 
 On Windows, TwoFace runs as one window: **closing the window stops TwoFace** (and the chat in OBS), so minimise it while you stream. Prefer the old terminal window? Run `start.bat --console`.
 
@@ -122,7 +122,8 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `streamer.language` | The language chat types in. `auto` (default): whatever language you're speaking, switching when you do. Or a name like `English` to always use that one. |
 | `voice.language` | The language you speak. `auto` (default): any language, worked out for each sentence, so you can switch mid-stream. Or a name or code (`Spanish`, `ja`) if you only speak one: a little more accurate. |
 | `voice.words` | Names and words chat should hear right: your games, friends, channel. Example: `["Elden Ring", "Malenia", "Sam"]`. Your name and "chat" are always included. |
-| `voice.whisper_model` | `auto` (default): the most accurate speech-to-text model that's quick on your PC (`large-v3-turbo` with an NVIDIA graphics card, otherwise `small`). Or name one: `tiny`, `base`, `small`, `medium`, `large-v3-turbo`. |
+| `voice.whisper_model` | `auto` (default): the most accurate speech-to-text model that's quick where it runs (`large-v3-turbo` on an NVIDIA graphics card, otherwise `small`). Or name one: `tiny`, `base`, `small`, `medium`, `large-v3-turbo`. |
+| `performance.game_first` | `true` (default): your game and OBS go first. Speech-to-text stays off the graphics card and TwoFace runs at lower priority. `false`: speech-to-text uses an NVIDIA graphics card when it can. See [Keeping your game smooth](#keeping-your-game-smooth). |
 | `voice.engine` | `whisper` (local, private, hears every language), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
 | `voice.pc_sound` | `true`: PC sound starts switched on. `false` (default): off until you switch it on in the control panel. |
@@ -197,9 +198,26 @@ The control panel shows how many batches chat has written, and what they would h
 - **Starting soon / BRB screens:** name your OBS scenes clearly ("Starting Soon", "BRB"). Chat sees the scene name and acts like it.
 - **Being upfront:** if real viewers start showing up, consider letting them know the chat box is AI, for example with `&header=AI chat`. Real viewers may try to talk to the fake ones, and some platforms have rules about faked engagement.
 
+### Keeping your game smooth
+
+TwoFace is built to stay out of your game's way. By default (`performance.game_first = true`):
+
+- **Speech-to-text never touches your graphics card.** Whisper runs on the CPU, so your game and OBS keep the whole graphics card.
+- **TwoFace runs at lower priority**, and so does the Claude Code it starts. When your PC is busy, your game and OBS get the CPU first; chat may answer a moment later.
+- **OBS is asked for small screenshots, and rarely**: one picture per batch (every 12–45 seconds), only as big as needed (512 pixels while chat is just watching).
+
+If your game or OBS still stutters, from biggest to smallest win:
+
+1. **Switch PC sound off** (control panel) unless you need it. While it's on and your game makes sound, Whisper is busy almost non-stop.
+2. **Use a smaller speech model:** `voice.whisper_model = "base"` (or `"tiny"`). If you only speak English, `voice.language = "English"` with `"base.en"` is light and still fairly accurate.
+3. **Point chat at your game source:** set `screen.source` to your Game Capture or Display Capture. A screenshot of one source is less work for OBS than one of the whole scene (which includes the chat overlay itself).
+4. **Minimise the TwoFace window** while you play. A minimised window isn't drawn at all.
+5. **In the chat's Browser Source in OBS**, tick **Shutdown source when not visible**, so scenes without chat don't draw it.
+6. **Or let the browser do the listening:** `voice.engine = "browser"` moves speech-to-text out of TwoFace into Chrome/Edge's own speech recognition (one language at a time, and the control panel has to stay open in that browser).
+
 ### Faster and more accurate speech-to-text with an NVIDIA graphics card
 
-With `voice.device = "auto"`, TwoFace uses an NVIDIA graphics card for speech-to-text when it can, with the most accurate model (`large-v3-turbo`). It needs NVIDIA's CUDA libraries. On Windows, close TwoFace, open a terminal in the TwoFace folder and run (about 1 GB, once):
+If your graphics card has room to spare (a light game, or a second graphics card), Whisper can run on it, with the most accurate model (`large-v3-turbo`, about 1.6 GB to download). It then competes with your game for the graphics card while it listens, so it's off by default. Set `performance.game_first = false` (or `voice.device = "cuda"` to keep TwoFace's lower priority). It needs NVIDIA's CUDA libraries. On Windows, close TwoFace, open a terminal in the TwoFace folder and run (about 1 GB, once):
 
 ```
 .venv\Scripts\python.exe -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
@@ -228,8 +246,9 @@ Start TwoFace again. The control panel shows which model is listening and where 
 | The desktop icon does nothing | Wait a few seconds: the window opens once TwoFace has started. If it still doesn't, look in `twoface.log` in the TwoFace folder, or run `start.bat --console` to see what's wrong. |
 | The desktop icon stopped working after moving the folder | Double-click `start.bat` in the new place; it updates the icon. |
 | Port 8765 is already in use | Start with `--port 8790` and use that port in the URLs. |
-| Chat gets my words wrong | Check `voice.whisper_model` is `"auto"` (or `"small"` or bigger), and `voice.device` is `"auto"`. Add names and game words to `voice.words`. If it cuts you off mid-sentence, raise `voice.pause_seconds` to `1.0`. With an NVIDIA graphics card, [let Whisper use it](#faster-and-more-accurate-speech-to-text-with-an-nvidia-graphics-card): the most accurate model then runs quickly. |
-| Whisper is slow | Use `voice.whisper_model = "base"` (or `"tiny"`), or let it use an NVIDIA graphics card (below). If you only speak English, `voice.language = "English"` with `"base.en"` is fast and fairly accurate. |
+| My game or OBS lags while TwoFace runs | See [Keeping your game smooth](#keeping-your-game-smooth). Check the control panel says Whisper is "on the CPU", and switch PC sound off. |
+| Chat gets my words wrong | Check `voice.whisper_model` is `"auto"` (or `"small"` or bigger). Add names and game words to `voice.words`. If it cuts you off mid-sentence, raise `voice.pause_seconds` to `1.0`. With an NVIDIA graphics card to spare, [let Whisper use it](#faster-and-more-accurate-speech-to-text-with-an-nvidia-graphics-card): the most accurate model then runs quickly. |
+| Whisper is slow | Use `voice.whisper_model = "base"` (or `"tiny"`), or let it use an NVIDIA graphics card (see above). If you only speak English, `voice.language = "English"` with `"base.en"` is fast and fairly accurate. |
 | Chat hears the wrong language | Short sentences are hard to tell apart: set `voice.language` to the language you speak, or use a bigger `voice.whisper_model` (`small`). |
 
 ## For the curious

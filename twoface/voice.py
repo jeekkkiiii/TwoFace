@@ -109,6 +109,11 @@ def _gpu_libraries() -> None:
                 os.environ["PATH"] = path + os.pathsep + os.environ.get("PATH", "")
 
 
+def game_first(cfg) -> bool:
+    """performance.game_first: the game and OBS go first (Whisper off the graphics card, lower priority)."""
+    return bool(getattr(getattr(cfg, "performance", None), "game_first", True))
+
+
 def hint_words(cfg) -> str:
     """Words Whisper should expect: "chat" (otherwise often heard as "Chad"), your name and voice.words."""
     words = ["Chat", str(cfg.streamer.name or "").strip()]
@@ -126,7 +131,8 @@ _model_lock = threading.Lock()
 
 def load_whisper(cfg, report: Callable[[str], None]):
     """The Whisper model, loaded once and shared by the mic and PC sound (both can transcribe at the same time).
-    voice.device "auto" uses an NVIDIA graphics card when it works, and the CPU otherwise."""
+    voice.device "auto" uses the CPU while performance.game_first is on, so the game and OBS keep the graphics
+    card. Otherwise it uses an NVIDIA graphics card when it works, and the CPU when it doesn't."""
     global _model, model_info
     with _model_lock:
         if _model is not None:
@@ -134,7 +140,10 @@ def load_whisper(cfg, report: Callable[[str], None]):
         from faster_whisper import WhisperModel
 
         want = str(cfg.voice.device or "auto").strip().lower()
-        if want in ("auto", "gpu"):
+        if want in ("auto", "gpu") and game_first(cfg):
+            devices = ["cpu"]
+            log.info("Whisper runs on the CPU so your game and OBS keep the graphics card (performance.game_first).")
+        elif want in ("auto", "gpu"):
             devices = ["cuda", "cpu"] if _has_gpu() else ["cpu"]
         elif want == "cuda":
             devices = ["cuda", "cpu"]  # asked for, but if it can't work, the CPU still can
@@ -148,7 +157,9 @@ def load_whisper(cfg, report: Callable[[str], None]):
             try:
                 if device == "cuda":
                     _gpu_libraries()
-                model = WhisperModel(name, device=device, compute_type="int8" if device == "cpu" else "default",
+                # int8 everywhere: on the graphics card that's about half the memory of the default (float16)
+                # and lighter to run, so it takes less from your game. Accuracy is practically the same.
+                model = WhisperModel(name, device=device, compute_type="int8" if device == "cpu" else "int8_float16",
                                      num_workers=2)
                 if device == "cuda":
                     # A missing CUDA library only shows up once Whisper runs: try it on a second of silence.

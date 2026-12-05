@@ -137,13 +137,15 @@ language = "auto"
 # (streamer.name) and "chat" are always included. Example: ["Elden Ring", "Malenia", "Sam"]
 words = []
 # Whisper model. "auto" picks the most accurate one that's still quick on your PC:
-#   with an NVIDIA graphics card: large-v3-turbo (very accurate, ~1.6 GB download, needs CUDA, see README)
+#   on an NVIDIA graphics card (performance.game_first = false): large-v3-turbo (very accurate, ~1.6 GB, needs CUDA, see README)
 #   otherwise: small (much more accurate than base, ~500 MB download, about a second per sentence)
 # Or name one: tiny, base, small, medium, large-v3-turbo (more accurate as you go right, but slower).
 # tiny.en, base.en, small.en only understand English: with language = "auto" TwoFace uses the
 # every-language model of the same size instead.
 whisper_model = "auto"
-# Where Whisper runs: "auto" (an NVIDIA graphics card when it works, otherwise the CPU), "cuda" or "cpu".
+# Where Whisper runs: "auto", "cuda" (the NVIDIA graphics card) or "cpu".
+# "auto" uses the CPU while performance.game_first is on (the default), so your game and OBS keep the
+# graphics card; with game_first off, it uses an NVIDIA graphics card when it works.
 device = "auto"
 # Raise if chat misses your words, lower if it picks up keyboard/background noise.
 sensitivity = 1.0
@@ -156,6 +158,14 @@ pc_sound = false
 # What to listen to. Blank = whatever your PC plays through right now (your speakers or headphones).
 # Run `python -m twoface --list-mics` to see the names.
 pc_sound_device = ""
+
+[performance]
+# Your game and OBS go first:
+#   - Whisper (speech-to-text) stays off the graphics card, unless you set voice.device = "cuda".
+#   - TwoFace runs at lower priority, so when the PC is busy your game and OBS get the CPU first.
+# false: Whisper uses an NVIDIA graphics card when it can (quicker, more accurate, but it competes with
+# your game for the graphics card while it listens).
+game_first = true
 
 [server]
 # The overlay and control panel are served here. Keep 127.0.0.1 unless OBS runs on another PC.

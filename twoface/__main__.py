@@ -44,6 +44,26 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
+def lower_priority() -> None:
+    """Runs TwoFace (and the Claude Code it starts) below normal priority, so when the PC is busy your game
+    and OBS get the CPU first. Chat may answer a moment later then; your stream won't stutter for it."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            BELOW_NORMAL_PRIORITY_CLASS = 0x4000
+            kernel32 = ctypes.windll.kernel32
+            if not kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS):
+                raise OSError(ctypes.get_last_error())
+        else:
+            import os
+
+            os.nice(5)
+        log.info("Running at lower priority, so your game and OBS go first (performance.game_first).")
+    except Exception as e:
+        log.warning("Couldn't lower TwoFace's priority (%s).", e)
+
+
 async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
     roster = build_roster(int(cfg.viewers.count), int(cfg.viewers.seed), cfg.viewers.regulars)
     connection = str(cfg.claude.connection).lower()
@@ -190,6 +210,8 @@ def main(argv=None) -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     # obsws_python prints a full traceback on every failed connect; the control panel explains it instead.
     logging.getLogger("obsws_python").setLevel(logging.CRITICAL)
+    if bool(cfg.performance.game_first) and not args.list_mics:
+        lower_priority()
     if args.list_mics:
         try:
             from .voice import list_mics
