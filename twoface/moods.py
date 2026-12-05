@@ -147,3 +147,56 @@ def glaze_text(on: bool, who: str, mood: bool = False) -> str:
             "streaming. A good play gets a quick \"nice\" or \"W\" at most; mistakes get teased or ignored. Chat talks "
             f"about what's happening and with each other, not about how great {who} is."
             + (" This beats the mood." if mood else ""))
+
+
+# ---- Emote only: like Twitch's emote-only chat, every message is just emotes. A button in the control panel. ----
+
+# Emote names chat may use, written exactly like this (they're case-sensitive), plus any emoji. They show as text
+# in the overlay, like in chat apps that don't show emote pictures.
+EMOTES = [
+    "KEKW", "LUL", "LULW", "OMEGALUL", "ICANT", "PepeLaugh", "Kappa", "4Head", "xdd",
+    "Pog", "PogChamp", "PogU", "POGGERS", "LETSGO", "Kreygasm", "SeemsGood", "Clap", "EZ", "GIGACHAD", "5Head",
+    "monkaS", "monkaW", "monkaHmm", "WutFace", "D:", "HUH", "Stare", "Aware", "Clueless", "Copium",
+    "Sadge", "PepeHands", "BibleThump", "FeelsBadMan", "NotLikeThis", "PJSalt", "ResidentSleeper",
+    "FeelsGoodMan", "FeelsStrongMan", "peepoHappy", "widepeepoHappy", "catJAM", "VoHiYo", "HeyGuys", "<3", "o7",
+    "NODDERS", "NOPERS", "Jebaited", "CoolStoryBob",
+]
+_EMOTE_SET = set(EMOTES)
+
+# Free lines (demo mode, or while stopped) while emote only is on.
+EMOTE_LINES = [
+    "KEKW", "KEKW KEKW KEKW", "LUL", "OMEGALUL", "Pog", "PogU PogU", "POGGERS", "LETSGO LETSGO", "Clap Clap Clap",
+    "monkaS", "monkaW", "HUH", "Stare", "Sadge", "PepeHands", "catJAM catJAM", "EZ Clap", "GIGACHAD", "ICANT",
+    "😂😂😂", "💀", "🔥🔥", "PepeLaugh", "Kappa", "D:", "NotLikeThis", "Aware", "Copium", "<3 <3", "o7", "😭",
+]
+EMOTE_GREETINGS = ["HeyGuys", "VoHiYo", "peepoHappy", "HeyGuys <3", "widepeepoHappy", "👋 peepoHappy", "o7"]
+EMOTE_ANSWERS = ["NODDERS", "NOPERS", "NODDERS NODDERS", "monkaHmm", "Clueless", "👍", "👎", "NOPERS KEKW", "Pog"]
+
+
+def emote_text(who: str) -> str:
+    """What Claude is told while emote only is on. Sent with every batch, so the button works at once."""
+    return ("Emote only is on, like Twitch's emote-only chat: every message is only emotes and emoji, nothing else. "
+            "No words, names, @mentions or punctuation. Use emote names from this list, written exactly like this "
+            "(they're case-sensitive), and any emoji:\n" + " ".join(EMOTES) + "\n"
+            "One to six per message, and repeats are welcome, like real chat spam (\"KEKW KEKW KEKW\", \"Clap Clap\"). "
+            "Pick emotes that fit what just happened: KEKW or LUL when something's funny, Pog or LETSGO for a great "
+            "play, monkaS when it's tense, Sadge or PepeHands when it goes wrong, HUH when it makes no sense. "
+            f"To answer {who}: NODDERS for yes, NOPERS for no, monkaHmm or Clueless when unsure. "
+            "Chat's mood and glazing only change which emotes viewers pick.")
+
+
+def emotes_only(text: str) -> str:
+    """Just the emotes and emoji in a message ("" if there are none), for emote only. Claude now and then
+    slips a word in ("KEKW lol"): that word is left out."""
+    kept = []
+    for t in text.split():
+        if t not in _EMOTE_SET and t.rstrip("!?.,") in _EMOTE_SET:
+            t = t.rstrip("!?.,")  # "Pog!" is still Pog
+        if t in _EMOTE_SET or _is_emoji(t):
+            kept.append(t)
+    return " ".join(kept)
+
+
+def _is_emoji(token: str) -> bool:
+    """Emoji (and other pictures), but not letters, digits or plain punctuation like "???"."""
+    return not any(c.isalnum() for c in token) and any(ord(c) > 0x2000 for c in token)

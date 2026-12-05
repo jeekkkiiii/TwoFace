@@ -22,7 +22,7 @@ def same_words(a: str, b: str) -> bool:
     return small >= 3 and len(wa & wb) >= 0.6 * small
 
 from .brain import SPEEDS, Batch, Context, DemoBrain, batch_size
-from .moods import OLD_TONES, parse_moods
+from .moods import OLD_TONES, emotes_only, parse_moods
 from .screen import Grabber, Shot, _fingerprint, looks_same, shrink
 from .viewers import Viewer
 
@@ -84,6 +84,7 @@ class Director:
         self.speed = str(cfg.chat.speed).lower() if str(cfg.chat.speed).lower() in SPEEDS else "normal"
         self.moods = parse_moods(cfg.chat.mood) or OLD_TONES.get(str(cfg.chat.tone).lower(), [])
         self.glaze = bool(getattr(cfg.chat, "glaze", False))
+        self.emote_only = bool(getattr(cfg.chat, "emote_only", False))
 
         self.chat_log: deque[tuple[str, str]] = deque(maxlen=30)  # what's been shown
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
@@ -180,6 +181,13 @@ class Director:
         if on == self.glaze:
             return
         self.glaze = on
+        self._restyle()
+
+    def set_emote_only(self, on: bool) -> None:
+        """Emote only on: every message is only emotes and emoji, like Twitch's emote-only chat."""
+        if on == self.emote_only:
+            return
+        self.emote_only = on
         self._restyle()
 
     def _restyle(self) -> None:
@@ -315,6 +323,7 @@ class Director:
             to_chat=to_chat,
             moods=list(self.moods),
             glaze=self.glaze,
+            emote_only=self.emote_only,
         )
         self._begin(trigger, spread, ctx.count)
         if getattr(self.brain, "streams", False):
@@ -368,6 +377,10 @@ class Director:
         c = self._cur
         if c is None or self.paused or user not in self.roster:
             return
+        if self.emote_only:
+            text = emotes_only(text)  # a word slipped in ("KEKW lol"): only the emotes go up
+            if not text:
+                return
         now = time.time()
         if c["n"] == 0:
             # Newer context goes first. A few unshown messages from the older batch still follow it,
@@ -451,6 +464,7 @@ class Director:
             "speed": self.speed,
             "moods": self.moods,
             "glaze": self.glaze,
+            "emote_only": self.emote_only,
             "uptime": time.time() - self.started,
             "calls": u.calls,
             "errors": u.errors,

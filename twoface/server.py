@@ -209,6 +209,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
             d.set_moods(parse_moods(cmd["value"]))
         elif kind == "glaze" and isinstance(cmd.get("value"), bool):
             d.set_glaze(cmd["value"])
+        elif kind == "emote_only" and isinstance(cmd.get("value"), bool):
+            d.set_emote_only(cmd["value"])
         elif kind == "pc_sound" and isinstance(cmd.get("value"), bool) and voice_ref.get("pc") is not None:
             pc = voice_ref["pc"]
             pc.set_enabled(cmd["value"])

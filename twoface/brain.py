@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 
 import anthropic
 
-from .moods import FLATTERY, GLAZE_ANSWERS, GLAZE_LINES, MOODS, glaze_text, mood_text
+from .moods import (EMOTE_ANSWERS, EMOTE_GREETINGS, EMOTE_LINES, FLATTERY, GLAZE_ANSWERS, GLAZE_LINES, MOODS,
+                    emote_text, glaze_text, mood_text)
 from .viewers import Viewer
 
 log = logging.getLogger("twoface.brain")
@@ -60,6 +61,7 @@ class Context:
     spread: float = 0.0  # seconds the messages will be spread over (ambient batches)
     moods: list[str] = field(default_factory=list)  # chat's mood right now; empty = the usual tone
     glaze: bool = False  # True: chat showers the streamer with praise. False: no flattery
+    emote_only: bool = False  # True: every message is only emotes and emoji, like Twitch's emote-only chat
     heard: list[str] = field(default_factory=list)  # said in the game, a video or voice chat (PC sound)
     to_chat: bool = True  # the speech was said to chat (a question or a follow-up), not just said out loud
 
@@ -197,6 +199,8 @@ def build_user_text(cfg, ctx: Context) -> str:
         if ctx.moods:
             parts.append(mood_text(ctx.moods))
         parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
+        if ctx.emote_only:
+            parts.append(emote_text(who))
         parts.append(f"Write {lo} to {hi} new messages. Most of them answer what {who} just said to chat.")
     elif ctx.speech:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
@@ -205,6 +209,8 @@ def build_user_text(cfg, ctx: Context) -> str:
         if ctx.moods:
             parts.append(mood_text(ctx.moods))
         parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
+        if ctx.emote_only:
+            parts.append(emote_text(who))
         ask = (f"Write {lo} to {hi} new messages. Chat is watching, like viewers of a video: nobody answers {who} "
                f"or replies as if spoken to. Some react to what {who} said, the rest to what's on screen.")
         if ctx.spread >= 5:
@@ -215,6 +221,8 @@ def build_user_text(cfg, ctx: Context) -> str:
         if ctx.moods:
             parts.append(mood_text(ctx.moods))
         parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
+        if ctx.emote_only:
+            parts.append(emote_text(who))
         ask = f"Write {lo} to {hi} new messages."
         if ctx.heard:
             ask += " Some of them react to what was just heard."
@@ -498,6 +506,9 @@ class DemoBrain:
             pool = self.GREET
         speakers = random.sample(self.roster, k=min(n, len(self.roster)))
         self.usage.calls += 1
+        if ctx.emote_only:
+            pool = EMOTE_ANSWERS if pool is self.ANSWER else EMOTE_GREETINGS if pool is self.GREET else EMOTE_LINES
+            return Batch(messages=[(v.name, random.choice(pool)) for v in speakers])
         moods = [m for m in ctx.moods if m in MOODS]
         asked = pool is self.ANSWER
         messages, used = [], set()
