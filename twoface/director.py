@@ -184,7 +184,7 @@ class Director:
         self._restyle()
 
     def set_emote_only(self, on: bool) -> None:
-        """Emote only on: every message is only emotes and emoji, like Twitch's emote-only chat."""
+        """Emote only on: every message is only emoji, like Twitch's emote-only chat."""
         if on == self.emote_only:
             return
         self.emote_only = on
@@ -378,7 +378,7 @@ class Director:
         if c is None or self.paused or user not in self.roster:
             return
         if self.emote_only:
-            text = emotes_only(text)  # a word slipped in ("KEKW lol"): only the emotes go up
+            text = emotes_only(text)  # a word slipped in ("😂 lol"): only the emoji go up
             if not text:
                 return
         now = time.time()

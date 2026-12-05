@@ -61,7 +61,7 @@ class Context:
     spread: float = 0.0  # seconds the messages will be spread over (ambient batches)
     moods: list[str] = field(default_factory=list)  # chat's mood right now; empty = the usual tone
     glaze: bool = False  # True: chat showers the streamer with praise. False: no flattery
-    emote_only: bool = False  # True: every message is only emotes and emoji, like Twitch's emote-only chat
+    emote_only: bool = False  # True: every message is only emoji, like Twitch's emote-only chat
     heard: list[str] = field(default_factory=list)  # said in the game, a video or voice chat (PC sound)
     to_chat: bool = True  # the speech was said to chat (a question or a follow-up), not just said out loud
 

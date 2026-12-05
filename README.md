@@ -96,7 +96,7 @@ On Windows it opens by itself as the TwoFace window. You can also open **http://
 - pause chat, make it talk now, clear it, or switch between quiet, normal and busy,
 - change chat's mood: cheerful, hype, troll, prank, roast and more, or a mix of several,
 - turn glazing on or off: on, chat showers you with compliments; off (the default), no flattery, just reactions,
-- turn emote only on or off: on, viewers only type emotes and emoji, like Twitch's emote-only chat. Emotes show as their names (KEKW, Pog), the way chat apps without emote pictures show them,
+- turn emote only on or off: on, viewers only type emoji (😂 🔥 💀 😭), like Twitch's emote-only chat,
 - turn PC sound on or off: on, chat also hears what your PC plays (the game, videos, friends in voice chat) and reacts to it. Lines it heard that way are marked **PC** under "what chat heard",
 - type a line to chat instead of saying it (good for testing),
 - watch a running estimate of the cost, and how quickly chat answers (seconds until the first message goes up, and until the whole batch is written),
@@ -116,7 +116,7 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `streamer.description` | A sentence or two about your stream, so chat sounds like they know you. |
 | `chat.mood` | Chat's mood: `cheerful`, `hype`, `wholesome`, `empathetic`, `chill`, `troll`, `prank`, `stupid`, `roast` or `brainrot`. Pick several for a mix, or leave it empty for normal chat. Change it live in the control panel. |
 | `chat.glaze` | `true`: chat showers you with praise. `false` (default): no flattery, just reactions. Also a button in the control panel. |
-| `chat.emote_only` | `true`: like Twitch's emote-only chat, viewers only type emotes and emoji (KEKW, Pog, monkaS, 💀). `false` (default): normal messages. Also a button in the control panel. |
+| `chat.emote_only` | `true`: like Twitch's emote-only chat, viewers only type emoji (😂 🔥 💀 😭). `false` (default): normal messages. Also a button in the control panel. |
 | `chat.speed` | `quiet`, `normal` or `busy`. |
 | `viewers.count` / `viewers.seed` | How many viewers. Keep the same seed to get the same "regulars" every stream. |
 | `viewers.regulars` | Add your own named characters with their own personalities. |

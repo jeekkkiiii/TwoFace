@@ -50,7 +50,7 @@ mood = []
 # Glazing: true = chat showers you with praise and compliments, false = no flattery, just reactions.
 # There's an On/Off button for it in the control panel too.
 glaze = false
-# Emote only: true = like Twitch's emote-only chat, viewers only type emotes and emoji (KEKW, Pog, monkaS, 💀).
+# Emote only: true = like Twitch's emote-only chat, viewers only type emoji (😂 🔥 💀 😭).
 # There's an On/Off button for it in the control panel too.
 emote_only = false
 # Seconds between "just watching" batches when you're not talking. Each batch is spread over
