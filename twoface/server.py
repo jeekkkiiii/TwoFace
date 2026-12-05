@@ -168,8 +168,6 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
                 "token": token,  # this panel already proved it has it: for the OBS link it shows
             }))
             await ws.send_str(json.dumps(d.status()))
-            if voice_ref.get("pc") is not None:
-                await ws.send_str(json.dumps(voice_ref["pc"].panel_event()))
         elif role == "dock":
             await ws.send_str(json.dumps(d.status()))
         try:
@@ -221,12 +219,6 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
             d.set_glaze(cmd["value"])
         elif kind == "emote_only" and isinstance(cmd.get("value"), bool):
             d.set_emote_only(cmd["value"])
-        elif kind == "pc_sound" and isinstance(cmd.get("value"), bool) and voice_ref.get("pc") is not None:
-            pc = voice_ref["pc"]
-            pc.set_enabled(cmd["value"])
-            if not cmd["value"]:
-                d.forget_pc_sound()
-            await hub.to_panels(pc.panel_event())
         await d.push_status()
 
     app.router.add_get("/", root)

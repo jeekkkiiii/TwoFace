@@ -5,8 +5,7 @@
 An AI chat audience for your stream. Fake viewers type into a chat box on your stream, and they react to:
 
 - **what's on screen**: the game, a boss fight, your menu, a "be right back" screen,
-- **what you say**: ask "chat, left or right?" and a few seconds later they answer (and argue about it),
-- **what your PC plays**, if you switch PC sound on: game dialogue, a video you're watching, friends in voice chat.
+- **what you say**: ask "chat, left or right?" and a few seconds later they answer (and argue about it).
 
 Each viewer has a name, a colour, and a personality: a backseat gamer, a lurker who only says "lol", a friendly roaster, a newcomer asking questions, a mod who reminds you to drink water. They remember what happened earlier in the stream and refer back to it.
 
@@ -99,7 +98,6 @@ On Windows it opens by itself as the TwoFace window. You can also open **http://
 - change chat's mood: cheerful, hype, troll, prank, roast and more, or a mix of several,
 - turn glazing on or off: on, chat showers you with compliments; off (the default), no flattery, just reactions,
 - turn emote only on or off: on, viewers only type emoji (😂 🔥 💀 😭), like Twitch's emote-only chat,
-- turn PC sound on or off: on, chat also hears what your PC plays (the game, videos, friends in voice chat) and reacts to it. Lines it heard that way are marked **PC** under "what chat heard",
 - type a line to chat instead of saying it (good for testing),
 - watch a running estimate of the cost, and how quickly chat answers (seconds until the first message goes up, and until the whole batch is written),
 - read TwoFace's messages, like which Claude account it's using or why it stopped.
@@ -130,8 +128,6 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `performance.game_first` | `true` (default): your game and OBS go first. Speech-to-text stays off the graphics card and TwoFace runs at lower priority. `false`: speech-to-text uses an NVIDIA graphics card when it can. See [Keeping your game smooth](#keeping-your-game-smooth). |
 | `voice.engine` | `whisper` (local, private, hears every language), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
-| `voice.pc_sound` | `true`: PC sound starts switched on. `false` (default): off until you switch it on in the control panel. |
-| `voice.pc_sound_device` | What PC sound listens to. Blank = whatever your PC plays through (your speakers or headphones). `start.bat --list-mics` shows the names. |
 | `claude.model` | Which Claude model writes chat (see [Usage](#usage-and-costs)). |
 | `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
 | `claude.stop_at_percent` | Stop asking Claude when a plan limit reaches this % (default 95). |
@@ -198,7 +194,6 @@ The control panel shows how many batches chat has written, and what they would h
 
 - **Chat seeing itself:** if the chat overlay is in the scene chat watches, it can see its own messages. It's told to ignore them, but setting `screen.source` to your game or display capture source is cleaner.
 - **Talk to chat.** Chat only answers you when you talk to them: say "chat", "you guys" or "everyone", ask "what do you think?", or greet or thank them ("chat, should I buy this?"). For the next 20 seconds your follow-ups count too ("no? okay", "really?"). Everything else you say, chat treats like viewers watching a video: they react to it, laugh or tease, but don't answer. The control panel tags each line chat took as said to them with **TO CHAT**.
-- **PC sound:** good for story games, watch-alongs and streaming with friends. It uses the same free local speech-to-text as your mic, so it costs nothing extra, but it uses more CPU while it's on, and a few more Claude tokens when there's talking to react to. Music and game noise without talking are mostly skipped. Songs with lyrics get heard too, so switch it off for music streams.
 - **Starting soon / BRB screens:** name your OBS scenes clearly ("Starting Soon", "BRB"). Chat sees the scene name and acts like it.
 - **Being upfront:** if real viewers start showing up, consider letting them know the chat box is AI, for example with `&header=AI chat`. Real viewers may try to talk to the fake ones, and some platforms have rules about faked engagement.
 
@@ -212,12 +207,11 @@ TwoFace is built to stay out of your game's way. By default (`performance.game_f
 
 If your game or OBS still stutters, from biggest to smallest win:
 
-1. **Switch PC sound off** (control panel) unless you need it. While it's on and your game makes sound, Whisper is busy almost non-stop.
-2. **Use a smaller speech model:** `voice.whisper_model = "base"` (or `"tiny"`). If you only speak English, `voice.language = "English"` with `"base.en"` is light and still fairly accurate.
-3. **Point chat at your game source:** set `screen.source` to your Game Capture or Display Capture. A screenshot of one source is less work for OBS than one of the whole scene (which includes the chat overlay itself).
-4. **Minimise the TwoFace window** while you play. A minimised window isn't drawn at all.
-5. **In the chat's Browser Source in OBS**, tick **Shutdown source when not visible**, so scenes without chat don't draw it.
-6. **Or let the browser do the listening:** `voice.engine = "browser"` moves speech-to-text out of TwoFace into Chrome/Edge's own speech recognition (one language at a time, and the control panel has to stay open in that browser).
+1. **Use a smaller speech model:** `voice.whisper_model = "base"` (or `"tiny"`). If you only speak English, `voice.language = "English"` with `"base.en"` is light and still fairly accurate.
+2. **Point chat at your game source:** set `screen.source` to your Game Capture or Display Capture. A screenshot of one source is less work for OBS than one of the whole scene (which includes the chat overlay itself).
+3. **Minimise the TwoFace window** while you play. A minimised window isn't drawn at all.
+4. **In the chat's Browser Source in OBS**, tick **Shutdown source when not visible**, so scenes without chat don't draw it.
+5. **Or let the browser do the listening:** `voice.engine = "browser"` moves speech-to-text out of TwoFace into Chrome/Edge's own speech recognition (one language at a time, and the control panel has to stay open in that browser).
 
 ### Faster and more accurate speech-to-text with an NVIDIA graphics card
 
@@ -243,14 +237,11 @@ Start TwoFace again. The control panel shows which model is listening and where 
 | (API account) "No Claude credentials found" or "credit balance is too low" | Sign in with `ant auth login` or set `api_key`, and add credits in the Claude Console under Billing. |
 | Chat doesn't hear me | Check the level meter in the panel while you talk. Pick the right mic with `voice.mic`, or raise `voice.sensitivity` (try `1.5`–`2`). |
 | Chat reacts to my keyboard or game sound | Lower `voice.sensitivity` (try `0.7`) and use headphones. |
-| PC sound says "isn't installed yet" | Close TwoFace and double-click `start.bat` once: it installs what's new. |
-| PC sound hears nothing | It listens to whatever Windows plays through right now. If you switched speakers or headphones since, switch PC sound off and on again, or pick one with `voice.pc_sound_device`. |
-| PC sound on a Mac | Macs can't record their own sound without a loopback driver. Install one such as BlackHole, send your sound to it, and set `voice.pc_sound_device` to its name. |
 | The overlay is blank in OBS | Is TwoFace still running? Right-click the Browser Source → Refresh. |
 | The desktop icon does nothing | Wait a few seconds: the window opens once TwoFace has started. If it still doesn't, look in `twoface.log` in the TwoFace folder, or run `start.bat --console` to see what's wrong. |
 | The desktop icon stopped working after moving the folder | Double-click `start.bat` in the new place; it updates the icon. |
 | Port 8765 is already in use | Start with `--port 8790` and use that port in the URLs. |
-| My game or OBS lags while TwoFace runs | See [Keeping your game smooth](#keeping-your-game-smooth). Check the control panel says Whisper is "on the CPU", and switch PC sound off. |
+| My game or OBS lags while TwoFace runs | See [Keeping your game smooth](#keeping-your-game-smooth). Check the control panel says Whisper is "on the CPU". |
 | Chat gets my words wrong | Check `voice.whisper_model` is `"auto"` (or `"small"` or bigger). Add names and game words to `voice.words`. If it cuts you off mid-sentence, raise `voice.pause_seconds` to `1.0`. With an NVIDIA graphics card to spare, [let Whisper use it](#faster-and-more-accurate-speech-to-text-with-an-nvidia-graphics-card): the most accurate model then runs quickly. |
 | Whisper is slow | Use `voice.whisper_model = "base"` (or `"tiny"`), or let it use an NVIDIA graphics card (see above). If you only speak English, `voice.language = "English"` with `"base.en"` is fast and fairly accurate. |
 | Chat hears the wrong language | Short sentences are hard to tell apart: set `voice.language` to the language you speak, or use a bigger `voice.whisper_model` (`small`). |
@@ -267,7 +258,7 @@ twoface/
   subscription.py  the subscription connection (runs Claude Code)
   viewers.py     generates the viewers (names, colours, badges, personalities)
   screen.py      screenshots from OBS or a monitor
-  voice.py       mic and PC sound → sentences → text with faster-whisper
+  voice.py       mic → sentences → text with faster-whisper
   server.py      the local web server for the overlay and the control panel
   static/        overlay.html, panel.html and dock.html (the chat dock inside OBS)
 ```

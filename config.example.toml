@@ -154,13 +154,6 @@ device = "auto"
 sensitivity = 1.0
 # How long you pause (seconds) before a sentence counts as finished.
 pause_seconds = 0.7
-# PC sound: chat also hears what your PC plays (the game, videos, friends in voice chat) and reacts
-# to it. Switch it on and off in the control panel; true here means it starts switched on.
-# Uses the same local Whisper as your mic (free), and some more CPU while it's on.
-pc_sound = false
-# What to listen to. Blank = whatever your PC plays through right now (your speakers or headphones).
-# Run `python -m twoface --list-mics` to see the names.
-pc_sound_device = ""
 
 [performance]
 # Your game and OBS go first:

@@ -51,8 +51,6 @@ DEFAULTS: dict[str, Any] = {
         "device": "auto",  # an NVIDIA graphics card when it works, else the CPU
         "sensitivity": 1.0,
         "pause_seconds": 0.7,
-        "pc_sound": False,
-        "pc_sound_device": "",
     },
     "server": {"host": "127.0.0.1", "port": 8765, "token": ""},
     # game_first: keep the graphics card for your game and OBS (Whisper on the CPU unless voice.device = "cuda"),

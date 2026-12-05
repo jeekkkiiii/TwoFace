@@ -1,4 +1,4 @@
-"""Listens to the microphone, and optionally to what the PC plays, and turns what's said into text with local Whisper."""
+"""Listens to the microphone and turns what you say into text with local Whisper."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import re
 import sys
 import threading
 import time
-import warnings
 from collections import deque
 from typing import Awaitable, Callable
 
@@ -44,21 +43,6 @@ def list_mics() -> str:
         if d.get("max_input_channels", 0) > 0:
             lines.append(f"  {i:>3}: {d['name']}")
     return "Microphones:\n" + "\n".join(lines) if lines else "No microphones found."
-
-
-def list_pc_sound() -> str:
-    """What PC sound can listen to (for voice.pc_sound_device)."""
-    sc = _soundcard()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        loops = [m.name for m in sc.all_microphones(include_loopback=True) if m.isloopback]
-    try:
-        default = f", blank = what you play through now: {sc.default_speaker().name}"
-    except Exception:
-        default = ""
-    if not loops:
-        return "PC sound: nothing to listen to here." + (MAC_HINT if sys.platform == "darwin" else "")
-    return f"PC sound (for voice.pc_sound_device{default}):\n" + "\n".join(f"       {n}" for n in loops)
 
 
 def language_code(cfg) -> str | None:
@@ -139,7 +123,7 @@ _model_lock = threading.Lock()
 
 
 def load_whisper(cfg, report: Callable[[str], None]):
-    """The Whisper model, loaded once and shared by the mic and PC sound (both can transcribe at the same time).
+    """The Whisper model, loaded once.
     voice.device "auto" uses the CPU while performance.game_first is on, so the game and OBS keep the graphics
     card. Otherwise it uses an NVIDIA graphics card when it works, and the CPU when it doesn't."""
     global _model, model_info
@@ -169,7 +153,7 @@ def load_whisper(cfg, report: Callable[[str], None]):
                 # int8 everywhere: on the graphics card that's about half the memory of the default (float16)
                 # and lighter to run, so it takes less from your game. Accuracy is practically the same.
                 model = WhisperModel(name, device=device, compute_type="int8" if device == "cpu" else "int8_float16",
-                                     num_workers=2)
+                                     num_workers=1)
                 if device == "cuda":
                     # A missing CUDA library only shows up once Whisper runs: try it on a second of silence.
                     import numpy as np
@@ -392,236 +376,3 @@ class WhisperListener:
         if text:
             log.info("Heard (%.1fs): %s", time.time() - t0, text)
             asyncio.run_coroutine_threadsafe(self.on_text(text), self.loop)
-
-
-# ---- PC sound: what the game, videos and people in voice chat say ------------------------------------
-
-MAC_HINT = (" A Mac can't record its own sound without a loopback driver: install one such as BlackHole,"
-            " send your sound to it, then set voice.pc_sound_device to its name.")
-QUIET = 0.0015  # quieter than this is nothing playing
-
-
-def _soundcard():
-    """The soundcard library, which can record what the PC plays (Windows, Linux; Mac with a loopback driver)."""
-    import soundcard
-
-    return soundcard
-
-
-class SoundCutter:
-    """Cuts PC sound into pieces to transcribe: at a pause where it can, and at 8 s at the most.
-
-    Unlike your mic there's usually music or game noise under the talking, so it doesn't wait for
-    silence. Whisper's voice detector then skips the parts where nobody talks, so music alone costs little."""
-
-    def __init__(self, min_seconds: float = 2.5, max_seconds: float = 8.0):
-        self.min_frames = int(min_seconds * SAMPLE_RATE / FRAME)
-        self.max_frames = int(max_seconds * SAMPLE_RATE / FRAME)
-        self.reset()
-
-    def reset(self) -> None:
-        self._frames: list = []
-        self._loudness: list[float] = []
-
-    def feed(self, frame, rms: float):
-        """Add one 30 ms frame. Returns a piece of audio to transcribe, or None."""
-        import numpy as np
-
-        if not self._frames and rms < QUIET:
-            return None  # nothing playing: don't collect silence
-        self._frames.append(frame)
-        self._loudness.append(rms)
-        n = len(self._frames)
-        if n < self.min_frames:
-            return None
-        # A pause: the last 0.3 s much quieter than the piece so far (between sentences, or the sound stopped).
-        pause = max(self._loudness[-10:]) < max(QUIET, float(np.median(self._loudness)) * 0.25)
-        if not pause and n < self.max_frames:
-            return None
-        audio = np.concatenate(self._frames)
-        sounding = sum(r >= QUIET for r in self._loudness)
-        self.reset()
-        return audio if sounding * FRAME >= SAMPLE_RATE * 0.5 else None
-
-
-class PcSoundListener:
-    """Listens to what your PC plays (the game, videos, people in voice chat) and hands what's said to `on_text`.
-
-    Switched on and off from the control panel. Every sound-card call stays on one thread (Windows needs
-    that), and transcribing happens on another so no sound is missed meanwhile."""
-
-    BLOCK = 1600 if sys.platform == "win32" else FRAME  # Windows: 100 ms of buffer in case Python is busy
-
-    def __init__(self, cfg, loop: asyncio.AbstractEventLoop, on_text: Callable[[str], Awaitable[None]]):
-        self.cfg = cfg
-        self.loop = loop
-        self.on_text = on_text
-        self.enabled = False
-        self.level = 0.0
-        self._error = ""
-        self._loading = ""
-        self._model = None
-        self._device = ""
-        self._lang = language_code(cfg)
-        self._recent = ""  # the last language Whisper was sure the PC played
-        self._frames: queue.Queue = queue.Queue(maxsize=1000)  # 30 s; older sound is dropped on a very busy PC
-        self._stop = threading.Event()
-        self._threads: dict[str, threading.Thread] = {}
-
-    @property
-    def status(self) -> str:
-        if self._error:
-            return self._error
-        if not self.enabled:
-            return "off"
-        if self._model is None:
-            return self._loading or "starting..."
-        if not self._device:
-            return "starting..."
-        return f"listening to {self._device}"
-
-    def panel_event(self) -> dict:
-        return {"type": "pc", "on": self.enabled, "level": round(self.level, 3), "status": self.status}
-
-    def set_enabled(self, on: bool) -> None:
-        if not on:
-            self._error = ""  # clicking Off clears an error message
-        if on == self.enabled:
-            return
-        self.enabled = on
-        self.level = 0.0
-        if on:
-            self._error = ""
-            log.info("PC sound on: chat hears what your PC plays.")
-            # Started the first time it's switched on, then kept for as long as TwoFace runs.
-            for target, name in ((self._capture, "pc-sound"), (self._listen, "pc-sound-whisper")):
-                if name not in self._threads:
-                    self._threads[name] = threading.Thread(target=target, name=name, daemon=True)
-                    self._threads[name].start()
-        else:
-            log.info("PC sound off.")
-
-    def stop(self) -> None:
-        self._stop.set()
-        self.enabled = False
-
-    def _fail(self, message: str) -> None:
-        self._error = message
-        self.enabled = False
-        self.level = 0.0
-        log.error(message)
-
-    # ---- recording (sound-card thread) ----
-
-    def _source(self, sc):
-        """The default speakers' "what you hear", or the device named in voice.pc_sound_device."""
-        spec = str(getattr(self.cfg.voice, "pc_sound_device", "") or "").strip()
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # a Mac warns that it has no loopback
-            devices = sc.all_microphones(include_loopback=True)
-        if spec:
-            for m in sorted(devices, key=lambda m: not m.isloopback):
-                if m.id == spec or spec.lower() in m.name.lower():
-                    return m
-            raise LookupError(f"No PC sound device matching '{spec}'. Run: python -m twoface --list-mics")
-        speaker = sc.default_speaker()
-        loops = [m for m in devices if m.isloopback]
-        for m in loops:  # Windows: the speakers' own loopback
-            if m.id == speaker.id:
-                return m
-        for m in loops:  # Linux: "Monitor of <speakers>"
-            if speaker.name in m.name:
-                return m
-        if sys.platform == "darwin":
-            raise LookupError("Can't listen to PC sound." + MAC_HINT)
-        raise LookupError(f"Can't listen to {speaker.name}. Pick what to listen to with voice.pc_sound_device "
-                          "(see python -m twoface --list-mics).")
-
-    def _capture(self) -> None:
-        import numpy as np
-
-        warnings.filterwarnings("ignore", message=".*discontinuity.*")  # a hiccup when the PC was busy
-        sc = None
-        while not self._stop.is_set():
-            if not self.enabled:
-                self._stop.wait(0.2)
-                continue
-            if sc is None:
-                try:
-                    sc = _soundcard()  # loaded on this thread: Windows ties it to the thread that loads it
-                except ImportError as e:
-                    self._fail(f"PC sound isn't installed yet ({e}). Close TwoFace and run start.bat "
-                               "(or start.sh) once to install it.")
-                    continue
-                except Exception as e:  # e.g. no sound server on Linux
-                    self._fail(f"couldn't open PC sound: {e or type(e).__name__}")
-                    continue
-            worked = False
-            try:
-                src = self._source(sc)
-                with src.recorder(samplerate=SAMPLE_RATE, blocksize=self.BLOCK) as rec:
-                    self._device = src.name
-                    log.info("PC sound: listening to %s", src.name)
-                    while self.enabled and not self._stop.is_set():
-                        data = rec.record(numframes=FRAME)
-                        worked = True
-                        mono = data.mean(axis=1) if data.ndim > 1 else data
-                        mono = np.ascontiguousarray(mono, dtype=np.float32)
-                        rms = float(np.sqrt(np.mean(mono * mono)))
-                        self.level = min(1.0, rms * 12)
-                        try:
-                            self._frames.put_nowait((mono, rms))
-                        except queue.Full:
-                            pass
-            except LookupError as e:
-                self._fail(str(e))
-            except Exception as e:
-                if worked and not self._stop.is_set():
-                    # It was working: the device went away (headphones unplugged?). Listen to what plays now.
-                    log.warning("PC sound stopped (%s). Trying again...", e)
-                    self._stop.wait(1.0)
-                else:
-                    self._fail(f"couldn't listen to PC sound: {e or type(e).__name__}")
-            finally:
-                self._device = ""
-                self.level = 0.0
-
-    # ---- transcribing (its own thread) ----
-
-    def _listen(self) -> None:
-        cutter = SoundCutter()
-        while not self._stop.is_set():
-            if self._model is None:
-                if not self.enabled:
-                    self._stop.wait(0.2)
-                    continue
-                try:
-                    import faster_whisper  # noqa: F401
-
-                    self._model = load_whisper(self.cfg, lambda msg: setattr(self, "_loading", msg))
-                except ImportError as e:
-                    self._fail(f"voice isn't set up ({e}). Close TwoFace and run start.bat (or start.sh) once.")
-                    continue
-                except Exception as e:
-                    self._fail(f"couldn't load Whisper: {e}")
-                    continue
-            try:
-                frame, rms = self._frames.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            if not self.enabled:
-                cutter.reset()
-                continue
-            audio = cutter.feed(frame, rms)
-            if audio is None:
-                continue
-            t0 = time.time()
-            try:
-                text, sure = transcribe(self._model, audio, self._lang, self._recent, hint_words(self.cfg))
-            except Exception as e:
-                log.warning("Transcription of PC sound failed: %s", e)
-                continue
-            self._recent = sure or self._recent
-            if text and self.enabled:
-                log.info("Heard from the PC (%.1fs): %s", time.time() - t0, text)
-                asyncio.run_coroutine_threadsafe(self.on_text(text), self.loop)
