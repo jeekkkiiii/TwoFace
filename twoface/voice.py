@@ -114,6 +114,15 @@ def game_first(cfg) -> bool:
     return bool(getattr(getattr(cfg, "performance", None), "game_first", True))
 
 
+def _gpu_fix(error: Exception) -> str:
+    """How to fix a missing NVIDIA library, for the message that says Whisper can't use the graphics card."""
+    if not re.search(r"cublas|cudnn|cudart|\.dll|\.so", str(error), re.I):
+        return ""
+    pip = r".venv\Scripts\python.exe" if sys.platform == "win32" else ".venv/bin/python"
+    return (" NVIDIA's CUDA libraries are missing: close TwoFace, open a terminal in the TwoFace folder and run "
+            f'{pip} -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*" (about 1 GB, once).')
+
+
 def hint_words(cfg) -> str:
     """Words Whisper should expect: "chat" (otherwise often heard as "Chad"), your name and voice.words."""
     words = ["Chat", str(cfg.streamer.name or "").strip()]
@@ -169,7 +178,7 @@ def load_whisper(cfg, report: Callable[[str], None]):
             except Exception as e:
                 if device == devices[-1]:
                     raise
-                log.warning("Whisper can't use the graphics card (%s); using the CPU instead.", e)
+                log.warning("Whisper can't use the graphics card (%s); using the CPU instead.%s", e, _gpu_fix(e))
                 continue
             _model, model_info = model, f"Whisper {name} on the {where}"
             log.info("Loaded %s", model_info)
