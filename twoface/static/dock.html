@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TwoFace chat</title>
+<!--
+  TwoFace's chat as an OBS dock, with quick controls.
+  OBS: Docks > Custom Browser Docks (View > Docks > Custom Browser Docks before OBS 30),
+  name it "TwoFace", URL http://localhost:8765/dock
+  Options in the URL: size (text size in px, default 13), controls=0 (chat only, no buttons).
+  Deliberately plain (no animations, no see-through effects): it's drawn inside OBS, so it should cost nothing.
+-->
+<style>
+  :root {
+    --bg: #0b0c10;
+    --raised: #1d1f2e;
+    --line: #26293b;
+    --text: #eceaf5;
+    --dim: #9a9db5;
+    --accent: #7c3aed;
+    --warn: #f2b33d;
+    --size: 13px;
+    font-family: "Inter", "Segoe UI", Roboto, Arial, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-size: var(--size); }
+  body { display: flex; flex-direction: column; }
+  #bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
+  #bar[hidden], #say[hidden] { display: none; }
+  button {
+    font: inherit; font-size: 12px; color: var(--text); background: var(--raised); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 8px; cursor: pointer;
+  }
+  button:hover { border-color: #3a3f5c; }
+  button.on { background: rgba(124, 58, 237, .45); border-color: var(--accent); }
+  #state { padding: 3px 8px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #state.warn { color: var(--warn); }
+  #chat { flex: 1; overflow-y: auto; padding: 4px 8px 8px; line-height: 1.4; }
+  .msg { padding: 2px 0; overflow-wrap: anywhere; }
+  .name { font-weight: 700; }
+  .colon { color: var(--dim); margin-right: .3em; }
+  .badge { display: inline-grid; place-items: center; width: 1.05em; height: 1.05em; border-radius: 3px;
+           margin-right: 3px; vertical-align: -0.15em; }
+  .badge svg { width: 72%; height: 72%; fill: #fff; }
+  .badge.mod { background: #0891b2; }
+  .badge.vip { background: #c026d3; }
+  .badge.sub { background: #7c3aed; }
+  .mention { font-weight: 700; }
+  .empty { color: var(--dim); font-style: italic; }
+  #more {
+    position: absolute; left: 50%; transform: translateX(-50%); bottom: 46px; display: none;
+    background: var(--accent); border-color: var(--accent);
+  }
+  #say { display: flex; gap: 4px; padding: 6px; border-top: 1px solid var(--line); }
+  #say input {
+    flex: 1; min-width: 0; font: inherit; font-size: 12px; color: var(--text); background: var(--raised);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
+  }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="pause" title="Pause or resume chat">Pause</button>
+  <button id="now" title="Chat writes a batch right now">Chat now</button>
+  <button id="emote" title="Viewers only type emoji">Emote only</button>
+  <button id="glaze" title="Chat showers you with compliments">Glazing</button>
+  <button id="clear" title="Clear chat, here and on stream">Clear</button>
+</div>
+<div id="state">connecting...</div>
+<div id="chat"><div class="empty">Waiting for chat...</div></div>
+<button id="more">New messages ↓</button>
+<form id="say">
+  <input id="line" placeholder="Say something to chat, then Enter" autocomplete="off" maxlength="500">
+</form>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const $ = (id) => document.getElementById(id);
+  const chat = $("chat");
+  const MAX = 150;
+  const size = Number(params.get("size") || 13);
+  document.documentElement.style.setProperty("--size", size + "px");
+  if (params.get("controls") === "0") { $("bar").hidden = true; $("say").hidden = true; }
+
+  const ICONS = {
+    mod: '<svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5.2-3.4 9.4-8 11-4.6-1.6-8-5.8-8-11V5z"/></svg>',
+    vip: '<svg viewBox="0 0 24 24"><path d="M12 2l9 8-9 12-9-12z"/></svg>',
+    sub: '<svg viewBox="0 0 24 24"><path d="M12 2l3 6.9 7.5.7-5.7 5 1.7 7.4L12 18.1 5.5 22l1.7-7.4-5.7-5 7.5-.7z"/></svg>',
+  };
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  // Stays at the newest message, unless you scrolled up to read: then a button takes you back down.
+  const atBottom = () => chat.scrollHeight - chat.scrollTop - chat.clientHeight < 30;
+  function toBottom() { chat.scrollTop = chat.scrollHeight; $("more").style.display = "none"; }
+  chat.addEventListener("scroll", () => { if (atBottom()) $("more").style.display = "none"; });
+  $("more").onclick = toBottom;
+
+  function add(ev) {
+    const stick = atBottom();
+    const empty = chat.querySelector(".empty");
+    if (empty) empty.remove();
+    const msg = el("div", "msg");
+    for (const kind of ev.badges || []) {
+      if (!ICONS[kind]) continue;
+      const b = el("span", "badge " + kind);
+      b.innerHTML = ICONS[kind];
+      msg.appendChild(b);
+    }
+    const name = el("span", "name", ev.name);
+    name.style.color = ev.color;
+    msg.appendChild(name);
+    msg.appendChild(el("span", "colon", ":"));
+    for (const part of String(ev.text).split(/(@\w+)/g)) {  // text as text, never HTML
+      if (part) msg.appendChild(part.startsWith("@") ? el("span", "mention", part) : document.createTextNode(part));
+    }
+    chat.appendChild(msg);
+    while (chat.children.length > MAX) chat.firstElementChild.remove();
+    if (stick) toBottom();
+    else $("more").style.display = "block";
+  }
+
+  let ws = null, paused = false, emote = false, glaze = false;
+  const send = (cmd) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(cmd)); };
+
+  function onStatus(s) {
+    paused = !!s.paused; emote = !!s.emote_only; glaze = !!s.glaze;
+    $("pause").textContent = paused ? "Resume" : "Pause";
+    $("pause").classList.toggle("on", paused);
+    $("emote").classList.toggle("on", emote);
+    $("glaze").classList.toggle("on", glaze);
+    const st = $("state");
+    st.textContent = paused ? "Paused: chat is quiet" : s.brain;
+    st.title = s.brain;
+    st.classList.toggle("warn", paused || !!s.stopped);
+  }
+
+  $("pause").onclick = () => send({ type: paused ? "resume" : "pause" });
+  $("now").onclick = () => send({ type: "trigger" });
+  $("emote").onclick = () => send({ type: "emote_only", value: !emote });
+  $("glaze").onclick = () => send({ type: "glaze", value: !glaze });
+  $("clear").onclick = () => send({ type: "clear" });
+  $("say").onsubmit = (e) => {
+    e.preventDefault();
+    const text = $("line").value.trim();
+    if (text) send({ type: "say", text });
+    $("line").value = "";
+  };
+
+  let retry = 500;
+  function connect() {
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=dock");
+    ws.onopen = () => { retry = 500; chat.replaceChildren(); };
+    ws.onmessage = (e) => {
+      const ev = JSON.parse(e.data);
+      if (ev.type === "chat") add(ev);
+      else if (ev.type === "clear") chat.replaceChildren(el("div", "empty", "Chat cleared."));
+      else if (ev.type === "status") onStatus(ev);
+    };
+    ws.onclose = () => {
+      $("state").textContent = "TwoFace isn't running. Reconnecting...";
+      $("state").classList.add("warn");
+      setTimeout(connect, retry); retry = Math.min(retry * 2, 5000);
+    };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

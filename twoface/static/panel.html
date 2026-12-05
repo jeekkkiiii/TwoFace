@@ -197,6 +197,11 @@
         Styles: add <code>?theme=clean</code>, <code>bubble</code> or <code>light</code>;
         <code>&amp;size=22</code> for bigger text; <code>&amp;fade=45</code> to fade old messages.
       </p>
+      <div class="row" style="margin-top:12px"><code id="dock-url"></code><button id="dock-copy">Copy</button></div>
+      <p class="hint">
+        Chat inside OBS, with quick controls: Docks &gt; Custom Browser Docks (View &gt; Docks in older OBS).
+        Name it TwoFace, paste this URL, click Apply, then drag the dock where you like.
+      </p>
     </section>
   </div>
 
@@ -231,6 +236,9 @@
   let overlayUrl = location.origin + "/overlay";
   $("url").textContent = overlayUrl;
   $("copy").onclick = () => navigator.clipboard.writeText(overlayUrl).then(() => { $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy", 1500); });
+  let dockUrl = location.origin + "/dock";
+  $("dock-url").textContent = dockUrl;
+  $("dock-copy").onclick = () => navigator.clipboard.writeText(dockUrl).then(() => { $("dock-copy").textContent = "Copied"; setTimeout(() => $("dock-copy").textContent = "Copy", 1500); });
 
   const send = (obj) => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
   const time = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -349,7 +357,10 @@
         meter("level", ev.level);
         $("level").style.background = ev.speaking ? "linear-gradient(90deg, var(--purple), var(--pink))" : "var(--ok)";
       } else if (ev.type === "hello") {
-        if (ev.token) { overlayUrl = location.origin + "/overlay?token=" + encodeURIComponent(ev.token); $("url").textContent = overlayUrl; }
+        if (ev.token) {
+          overlayUrl = location.origin + "/overlay?token=" + encodeURIComponent(ev.token); $("url").textContent = overlayUrl;
+          dockUrl = location.origin + "/dock?token=" + encodeURIComponent(ev.token); $("dock-url").textContent = dockUrl;
+        }
         voiceEngine = ev.voice_engine; language = ev.language;
         const box = $("moods"), normal = box.firstElementChild;
         box.replaceChildren(normal);

@@ -48,11 +48,13 @@ def access_token(cfg) -> str:
 
 
 class Hub:
-    """Keeps track of connected overlays and control panels."""
+    """Keeps track of connected overlays, control panels and OBS docks."""
 
     def __init__(self):
         self.overlays: set[web.WebSocketResponse] = set()
         self.panels: set[web.WebSocketResponse] = set()
+        # The chat dock inside OBS: chat and status, but not the mic levels four times a second.
+        self.docks: set[web.WebSocketResponse] = set()
         self.log: deque[dict] = deque(maxlen=100)  # TwoFace's recent messages, for the panel
         # Control panels open as TwoFace's own window (desktop app): connection -> window id.
         self.app_windows: dict[web.WebSocketResponse, str] = {}
@@ -78,9 +80,12 @@ class Hub:
     async def broadcast(self, event: dict) -> None:
         await self._send(self.overlays, event)
         await self._send(self.panels, event)
+        await self._send(self.docks, event)
 
     async def to_panels(self, event: dict) -> None:
         await self._send(self.panels, event)
+        if event.get("type") == "status":
+            await self._send(self.docks, event)
 
 
 def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Application:
@@ -121,6 +126,9 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
     async def panel(_):
         return web.FileResponse(STATIC / "panel.html")
 
+    async def dock(_):
+        return web.FileResponse(STATIC / "dock.html")
+
     async def root(request):
         raise web.HTTPFound("/panel" + (f"?token={token}" if token and request.query.get("token") else ""))
 
@@ -137,7 +145,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         d = director_ref["director"]
-        group = hub.panels if role == "panel" else hub.overlays
+        group = {"panel": hub.panels, "dock": hub.docks}.get(role, hub.overlays)
         group.add(ws)
         win = request.query.get("win", "")[:64] if role == "panel" and request.query.get("app") == "1" else ""
         if win:
@@ -162,9 +170,11 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
             await ws.send_str(json.dumps(d.status()))
             if voice_ref.get("pc") is not None:
                 await ws.send_str(json.dumps(voice_ref["pc"].panel_event()))
+        elif role == "dock":
+            await ws.send_str(json.dumps(d.status()))
         try:
             async for msg in ws:
-                if msg.type != WSMsgType.TEXT or role != "panel":
+                if msg.type != WSMsgType.TEXT or role not in ("panel", "dock"):
                     continue
                 try:
                     cmd = json.loads(msg.data)
@@ -222,6 +232,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
     app.router.add_get("/", root)
     app.router.add_get("/overlay", overlay)
     app.router.add_get("/panel", panel)
+    app.router.add_get("/dock", dock)
     app.router.add_get("/api/last-shot.jpg", last_shot)
     app.router.add_get("/ws", ws_handler)
     app.router.add_post("/api/closing", closing)

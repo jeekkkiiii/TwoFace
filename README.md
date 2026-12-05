@@ -88,6 +88,8 @@ In OBS: **Sources → + → Browser**, then:
 
 Drag it where you want it. Done!
 
+**Optional: chat inside OBS.** You can also have chat as a dock in OBS itself, with quick buttons: pause, chat now, emote only, glazing, clear, and a box to type a line to chat. In OBS: **Docks → Custom Browser Docks** (in OBS 28–29: **View → Docks → Custom Browser Docks**). Name it `TwoFace`, URL `http://localhost:8765/dock`, click **Apply**, then drag the dock where you like. Add `?controls=0` for chat only, or `?size=15` for bigger text.
+
 ### 6. The control panel
 
 On Windows it opens by itself as the TwoFace window. You can also open **http://localhost:8765/panel** in any browser. Here you can:
@@ -267,7 +269,7 @@ twoface/
   screen.py      screenshots from OBS or a monitor
   voice.py       mic and PC sound → sentences → text with faster-whisper
   server.py      the local web server for the overlay and the control panel
-  static/        overlay.html and panel.html
+  static/        overlay.html, panel.html and dock.html (the chat dock inside OBS)
 ```
 
 Command-line options: `--demo`, `--list-mics`, `--port N`, `--config path`, `--verbose`.

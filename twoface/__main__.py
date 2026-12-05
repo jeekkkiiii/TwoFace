@@ -132,6 +132,8 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
        http://{shown}:{port}/overlay{q}
   2. Open the control panel in your browser:
        http://{shown}:{port}/panel{q}
+  3. Optional: chat and quick controls inside OBS. Docks > Custom Browser Docks, URL:
+       http://{shown}:{port}/dock{q}
 """ + ("  Closing the TwoFace window stops it.\n" if args.app else "  Press Ctrl+C to stop.\n"))
     if args.app:
         desktop.open_window(desktop.panel_url(cfg) + "?app=1" + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))
@@ -151,7 +153,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
     async def slow_status():
         while True:
             await asyncio.sleep(3)
-            if hub.panels:
+            if hub.panels or hub.docks:
                 await director.push_status()
 
     async def window_closed():
