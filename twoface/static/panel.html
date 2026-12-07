@@ -40,6 +40,8 @@
     background: var(--brand); -webkit-background-clip: text; background-clip: text; color: transparent;
   }
   #conn { font-size: 12px; color: var(--dim); }
+  #version { font-size: 11px; color: var(--dim); opacity: .7; }
+  #version:empty { display: none; }
   #app-hint { margin-left: auto; font-size: 12px; color: var(--dim); }
   /* Three columns across the whole window: controls left, chat in the middle, the rest right. */
   main {
@@ -136,6 +138,7 @@
   <img src="/static/logo.svg" alt="">
   <h1>TwoFace</h1>
   <span id="conn">connecting...</span>
+  <span id="version" title="The TwoFace version running"></span>
   <span id="app-hint" hidden>Closing this window stops TwoFace. Minimise it to keep chat going.</span>
 </header>
 <main>
@@ -529,6 +532,7 @@
         }
         voiceEngine = ev.voice_engine; language = ev.language;
         fillCategories(ev.categories || []);
+        $("version").textContent = ev.version ? "version " + ev.version : "";
         const box = $("moods"), normal = box.firstElementChild;
         box.replaceChildren(normal);
         for (const [name, about] of Object.entries(ev.moods || {})) {

@@ -42,6 +42,12 @@ def _get(url: str, timeout: float, accept: str = "") -> bytes:
         return r.read()
 
 
+def installed() -> str:
+    """The version running, for the control panel: a short commit id, or "" when it's not known
+    (a git checkout, or a ZIP that hasn't updated itself yet)."""
+    return str(_state().get("sha", ""))[:7]
+
+
 def _state() -> dict:
     try:
         data = json.loads(STATE.read_text("utf-8"))

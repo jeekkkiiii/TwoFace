@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 from aiohttp import WSMsgType, web
 
-from . import categories
+from . import categories, updater
 from . import emotes as emotes_mod
 from .moods import MOODS, parse_moods
 
@@ -123,14 +123,19 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) ->
     # Big enough for an uploaded emote (2 MB) plus the form around it.
     app = web.Application(middlewares=[guard], client_max_size=3 * 1024 * 1024)
 
+    def page(name: str) -> web.FileResponse:
+        # no-cache: the window, OBS and the browser always check for a newer page, so after an update
+        # nobody is left looking at the old control panel.
+        return web.FileResponse(STATIC / name, headers={"Cache-Control": "no-cache"})
+
     async def overlay(_):
-        return web.FileResponse(STATIC / "overlay.html")
+        return page("overlay.html")
 
     async def panel(_):
-        return web.FileResponse(STATIC / "panel.html")
+        return page("panel.html")
 
     async def dock(_):
-        return web.FileResponse(STATIC / "dock.html")
+        return page("dock.html")
 
     async def root(request):
         raise web.HTTPFound("/panel" + (f"?token={token}" if token and request.query.get("token") else ""))
@@ -173,6 +178,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) ->
                 "categories": categories.public(),
                 "log": list(hub.log),
                 "token": token,  # this panel already proved it has it: for the OBS link it shows
+                "version": updater.installed(),
             }))
             await ws.send_str(json.dumps(d.status()))
         elif role == "dock":
