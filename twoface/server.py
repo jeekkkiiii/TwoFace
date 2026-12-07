@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 from aiohttp import WSMsgType, web
 
+from . import emotes as emotes_mod
 from .moods import MOODS, parse_moods
 
 log = logging.getLogger("twoface.server")
@@ -88,7 +89,7 @@ class Hub:
             await self._send(self.docks, event)
 
 
-def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Application:
+def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) -> web.Application:
     token = access_token(cfg)
     local_only = not exposed(cfg)
     allowed_hosts = set(LOCAL_NAMES) | {str(cfg.server.host).lower()}
@@ -118,7 +119,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
             resp.set_cookie("twoface_token", token, httponly=True, samesite="Strict", max_age=365 * 86400)
         return resp
 
-    app = web.Application(middlewares=[guard])
+    # Big enough for an uploaded emote (2 MB) plus the form around it.
+    app = web.Application(middlewares=[guard], client_max_size=3 * 1024 * 1024)
 
     async def overlay(_):
         return web.FileResponse(STATIC / "overlay.html")
@@ -151,6 +153,9 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
         if win:
             hub.app_windows[ws] = win
             hub.window_closed_at = None
+        # The emote pictures first, so the replayed chat below already shows them.
+        if emotes is not None:
+            await ws.send_str(json.dumps(emotes_event()))
         # Replay recent chat so a refreshed browser source doesn't come back empty.
         for event in list(d.history)[-30:]:
             await ws.send_str(json.dumps({**event, "replay": True}))
@@ -219,9 +224,50 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict) -> web.Applicat
             d.set_glaze(cmd["value"])
         elif kind == "emote_only" and isinstance(cmd.get("value"), bool):
             d.set_emote_only(cmd["value"])
+        elif kind == "emotes_download" and emotes is not None and not emotes.busy:
+            task = asyncio.ensure_future(emotes.download())
+            background.add(task)
+            task.add_done_callback(background.discard)
+        elif kind == "emote_delete" and emotes is not None and isinstance(cmd.get("name"), str):
+            await emotes.remove(cmd["name"])
         await d.push_status()
 
+    background: set[asyncio.Task] = set()  # emote downloads, kept alive until they finish
+
+    def emotes_event() -> dict:
+        return {"type": "emotes", "emotes": emotes.public(), "busy": emotes.busy, "progress": emotes.progress}
+
+    async def emotes_changed() -> None:
+        await hub.broadcast(emotes_event())
+
+    if emotes is not None:
+        emotes.on_change = emotes_changed
+
+    async def emote_file(request: web.Request):
+        path = emotes.file_path(request.match_info["folder"], request.match_info["file"]) if emotes else None
+        if path is None:
+            raise web.HTTPNotFound()
+        # A file never changes once written (a new picture gets a new file name), so OBS can keep it.
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=604800, immutable",
+                                               "X-Content-Type-Options": "nosniff"})
+
+    async def emote_upload(request: web.Request):
+        if emotes is None:
+            raise web.HTTPNotFound()
+        try:
+            form = await request.post()
+        except Exception:
+            return web.json_response({"error": "That upload didn't come through: 2 MB at most."}, status=400)
+        name, file = form.get("name"), form.get("file")
+        if not isinstance(name, str) or not hasattr(file, "file"):
+            return web.json_response({"error": "Pick a picture and give the emote a name."}, status=400)
+        data = file.file.read(emotes_mod.MAX_UPLOAD + 1)
+        error = await emotes.add_custom(name, data)
+        return web.json_response({"error": error} if error else {"ok": True}, status=400 if error else 200)
+
     app.router.add_get("/", root)
+    app.router.add_get("/emotes/{folder}/{file}", emote_file)
+    app.router.add_post("/api/emotes", emote_upload)
     app.router.add_get("/overlay", overlay)
     app.router.add_get("/panel", panel)
     app.router.add_get("/dock", dock)

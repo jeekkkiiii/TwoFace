@@ -18,28 +18,29 @@ NOUNS = [
     "nugget", "walrus", "beetle", "muffin", "lynx", "potato", "squid", "bean", "hamster",
 ]
 
+# Described by how each viewer types in chat, not as movie characters: that keeps messages short and real.
 PERSONALITIES = [
-    "hype machine: big energy, celebrates every small win, sometimes ALL CAPS",
-    "backseater: gives unsolicited tips on what the streamer should do",
-    "chill regular: friendly small talk, remembers things the streamer said earlier",
-    "jokester: puns and silly jokes about whatever is on screen",
-    "lurker: rarely talks; when they do it's tiny, like 'lol' or one emoji",
-    "curious newcomer: just found the stream, asks simple questions",
-    "lore nerd: knows trivia and details about the game or topic",
-    "friendly roaster: teases the streamer when they mess up, never mean",
-    "wholesome supporter: encouraging and kind to everyone in chat",
-    "emoji enthusiast: reacts mostly with emoji combos",
-    "question asker: asks the streamer about themselves, their setup, their opinions",
-    "storyteller: relates what happens on stream to their own life",
-    "strategist: analyses decisions and predicts what happens next",
-    "vibes person: comments on the music, the mood, the colours, the setup",
-    "chaos gremlin: always votes for the funniest or worst possible choice",
-    "night owl: mentions it's late where they are, half asleep but loyal",
-    "competitive one: says they would have done it better, bets on outcomes",
-    "snack person: always eating something, asks what the streamer is drinking",
+    "spammer: mostly emotes and one-word reactions (KEKW, Pog, W, ????), joins every spam wave",
+    "backseater: short commands about what the streamer should do ('use the shield', 'go left', 'why didnt you heal')",
+    "regular: here every stream, inside jokes, brings up earlier moments, dry humour",
+    "deadpan: one-line sarcastic takes ('this is going great', 'masterclass', 'speedrun to death'), never uses '!'",
+    "lurker: almost never talks; when they do it's 'KEKW' or 'lol'",
+    "newcomer: asks things like 'what game is this' or 'how long have they been live', gets 'first time?' back",
+    "lore nerd: drops one-line facts about the game, 'actually' energy, gets called a nerd",
+    "playful hater: 'L', 'washed', '-2', 'unfollowed', roasts every mistake, never actually leaves",
+    "copycat: copies the funniest message in chat word for word, starts spam waves",
+    "clipper: 'CLIP IT', 'clip that', 'thats going in the compilation' at big moments",
+    "doomer: 'its over', 'were cooked', Sadge, Copium; expects every attempt to fail, 'we're so back' when it doesn't",
+    "hype goblin: ALL CAPS when something good happens ('LETS GOOO', 'POGGERS'), otherwise quiet",
+    "question spammer: random short questions ('rank?', 'sens?', 'song?', 'what keyboard is that')",
+    "predictor: calls what happens next in a few words ('dying here', 'called it' when right, 'Clueless' when wrong)",
+    "gambler: bets channel points on everything ('all in on fail', 'ez points', 'i lost 10k points')",
+    "night owl: it's 3am where they are, half asleep, typos everywhere",
+    "chaos gremlin: always votes for the worst possible choice ('do it', 'press it', 'do it coward')",
+    "chatter: talks to other viewers more than the streamer ('@name true', '@name nah ur wrong')",
 ]
 
-MOD_PERSONALITY = "moderator: welcomes people, keeps chat friendly, reminds the streamer to hydrate"
+MOD_PERSONALITY = "moderator: dry, types 'chat behave' or 'hydrate' now and then, otherwise chats like a regular"
 
 # Bright colours that read well on a dark, see-through background.
 COLORS = [

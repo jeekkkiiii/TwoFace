@@ -88,7 +88,7 @@ class SubscriptionBrain:
     billing = "subscription"
     streams = True  # hands messages over while Claude is still writing
 
-    def __init__(self, cfg, roster: list[Viewer]):
+    def __init__(self, cfg, roster: list[Viewer], emotes: list[str] | tuple = ()):
         self.cfg = cfg
         self.names = {v.name for v in roster}
         self.model = str(cfg.claude.model)
@@ -116,7 +116,8 @@ class SubscriptionBrain:
         # An empty folder to run in, so Claude Code doesn't pick up project files, and the prompt as a file.
         self.workdir = Path(tempfile.mkdtemp(prefix="twoface-"))
         self.prompt_file = self.workdir / "chat-prompt.txt"
-        self.prompt_file.write_text(build_system_prompt(cfg, roster), encoding="utf-8")
+        self.emotes = list(emotes)  # the emote names in the system prompt
+        self.prompt_file.write_text(build_system_prompt(cfg, roster, self.emotes), encoding="utf-8")
 
         # Make sure the subscription login is what gets used: an API key in the environment would win over it.
         self.env = {k: v for k, v in os.environ.items()

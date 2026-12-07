@@ -13,6 +13,7 @@
   max     most messages kept on screen (default 40)
   header  optional title shown above chat, e.g. header=Chat
   badges  0 to hide badges
+  emotes  0 to show emote names as text instead of pictures
 -->
 <style>
   :root {
@@ -76,6 +77,7 @@
   .badge.vip { background: #c026d3; }
   .badge.sub { background: #7c3aed; }
   .mention { font-weight: 700; }
+  .emote { height: 1.75em; width: auto; vertical-align: middle; margin: -0.3em 0.05em; }
 
   /* glass: dark see-through cards */
   .theme-glass .msg {
@@ -136,6 +138,8 @@
   const max = Math.max(5, Number(params.get("max") || 40));
   const showBadges = params.get("badges") !== "0";
   const size = Number(params.get("size") || 18);
+  const showEmotes = params.get("emotes") !== "0";
+  let emotes = new Map();  // emote name -> picture URL
 
   document.getElementById("wrap").classList.add("theme-" + theme);
   document.documentElement.style.setProperty("--size", size + "px");
@@ -159,12 +163,20 @@
     return e;
   }
 
-  // Message text as DOM nodes (never innerHTML), with @mentions in bold.
+  // Message text as DOM nodes (never innerHTML): emote names become their pictures, @mentions are bold.
   function textNodes(text) {
     const span = el("span", "text");
-    for (const part of text.split(/(@\w+)/g)) {
-      if (!part) continue;
-      span.appendChild(part.startsWith("@") ? el("span", "mention", part) : document.createTextNode(part));
+    for (const word of text.split(/(\s+)/)) {
+      if (!word) continue;
+      if (showEmotes && emotes.has(word)) {
+        const img = el("img", "emote");
+        img.src = emotes.get(word); img.alt = word; img.title = word;
+        span.appendChild(img);
+        continue;
+      }
+      for (const part of word.split(/(@\w+)/g)) {
+        if (part) span.appendChild(part.startsWith("@") ? el("span", "mention", part) : document.createTextNode(part));
+      }
     }
     return span;
   }
@@ -210,6 +222,7 @@
       const ev = JSON.parse(e.data);
       if (ev.type === "chat") add(ev);
       else if (ev.type === "clear") chat.replaceChildren();
+      else if (ev.type === "emotes") emotes = new Map(ev.emotes.map((e) => [e.name, e.url]));
     };
     ws.onclose = () => { setTimeout(connect, retry); retry = Math.min(retry * 2, 5000); };
   }

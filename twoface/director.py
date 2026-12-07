@@ -62,13 +62,14 @@ BURST = 2  # a "just watching" batch shows its first few reactions straight away
 
 
 class Director:
-    def __init__(self, cfg, roster: list[Viewer], brain, grabber: Grabber, hub):
+    def __init__(self, cfg, roster: list[Viewer], brain, grabber: Grabber, hub, emotes=None):
         self.cfg = cfg
         self.roster = {v.name: v for v in roster}
         self.roster_list = roster
         self.brain = brain
         self._filler = DemoBrain(cfg, roster)  # stands in while your plan's usage limit resets
         self.grabber = grabber
+        self.emotes = emotes  # EmoteStore: emote pictures, or None
         self.hub = hub
         self.started = time.time()
         self.paused = False
@@ -221,6 +222,13 @@ class Director:
                 log.exception("Batch failed")
             await self.push_status()
 
+    def _new_emotes(self) -> list[str]:
+        """Emotes added since the brain's prompt was written (uploaded mid-stream): chat hears about them each batch."""
+        if not self.emotes:
+            return []
+        known = set(getattr(self.brain, "emotes", ()))
+        return [n for n in self.emotes.prompt_names() if n not in known]
+
     def _pick_image(self, shot: Shot | None, speech: list[str]) -> tuple[bytes | None, str]:
         """Returns (picture to send or None, why it was skipped)."""
         if shot is None:
@@ -286,6 +294,8 @@ class Director:
             moods=list(self.moods),
             glaze=self.glaze,
             emote_only=self.emote_only,
+            emotes=self._new_emotes(),
+            has_emotes=bool(self.emotes and self.emotes.names()),
         )
         self._begin(trigger, spread, ctx.count)
         if getattr(self.brain, "streams", False):
@@ -340,7 +350,8 @@ class Director:
         if c is None or self.paused or user not in self.roster:
             return
         if self.emote_only:
-            text = emotes_only(text)  # a word slipped in ("😂 lol"): only the emoji go up
+            # A word slipped in ("😂 lol"): only the emoji and emotes go up.
+            text = emotes_only(text, self.emotes.names() if self.emotes else frozenset())
             if not text:
                 return
         now = time.time()

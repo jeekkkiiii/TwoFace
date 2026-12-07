@@ -15,10 +15,11 @@ import time
 from aiohttp import web
 
 from . import config as config_mod
-from . import desktop
+from . import desktop, updater
 from .brain import ClaudeBrain, DemoBrain
 from .director import Director
 from .screen import make_grabber
+from .emotes import EmoteStore
 from .server import Hub, PanelLog, access_token, make_app
 from .viewers import build_roster
 
@@ -41,6 +42,8 @@ def parse_args(argv=None):
     p.add_argument("--list-mics", action="store_true", help="list microphones and exit")
     p.add_argument("--port", type=int, help="override server.port")
     p.add_argument("--verbose", action="store_true", help="more logging")
+    p.add_argument("--update", action="store_true", help="install the newest version now, even if updates.auto is off")
+    p.add_argument("--no-update", action="store_true", help="don't check for a newer version this time")
     return p.parse_args(argv)
 
 
@@ -66,25 +69,27 @@ def lower_priority() -> None:
 
 async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
     roster = build_roster(int(cfg.viewers.count), int(cfg.viewers.seed), cfg.viewers.regulars)
+    emotes = EmoteStore()
     connection = str(cfg.claude.connection).lower()
     if args.demo:
         brain = DemoBrain(cfg, roster)
     elif connection == "api":
-        brain = ClaudeBrain(cfg, roster)
+        brain = ClaudeBrain(cfg, roster, emotes.prompt_names())
     else:
         from .subscription import SubscriptionBrain
 
-        brain = SubscriptionBrain(cfg, roster)
+        brain = SubscriptionBrain(cfg, roster, emotes.prompt_names())
     grabber = make_grabber(cfg)
     hub = Hub()
     loop = asyncio.get_running_loop()
     panel_log = PanelLog(hub, loop)
     logging.getLogger().addHandler(panel_log)
-    director = Director(cfg, roster, brain, grabber, hub)
+    updater.announce()  # just updated: say what's new in the control panel too
+    director = Director(cfg, roster, brain, grabber, hub, emotes)
     director_ref = {"director": director}
     voice_ref: dict = {}
 
-    app = make_app(cfg, hub, director_ref, voice_ref)
+    app = make_app(cfg, hub, director_ref, voice_ref, emotes)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     host, port = str(cfg.server.host), int(cfg.server.port)
@@ -159,6 +164,10 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
 
     tasks = [asyncio.create_task(director.run()), asyncio.create_task(status_pump()),
              asyncio.create_task(slow_status())]
+    if bool(cfg.emotes.auto_download) and not emotes.downloaded:
+        # First launch: fetch the Twitch, BTTV and 7TV emote pictures once (a few MB). After that they're on this PC.
+        log.info("Downloading Twitch, BTTV and 7TV emotes for the first time...")
+        tasks.append(asyncio.create_task(emotes.download()))
     closing = asyncio.create_task(window_closed()) if args.app else None
     try:
         done, _ = await asyncio.wait(tasks + ([closing] if closing else []), return_when=asyncio.FIRST_COMPLETED)
@@ -203,6 +212,9 @@ def main(argv=None) -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     # obsws_python prints a full traceback on every failed connect; the control panel explains it instead.
     logging.getLogger("obsws_python").setLevel(logging.CRITICAL)
+    if not args.list_mics and not args.no_update and updater.update(cfg, force=args.update):
+        updater.restart()  # the new version starts in this one's place
+        return
     if bool(cfg.performance.game_first) and not args.list_mics:
         lower_priority()
     if args.list_mics:
