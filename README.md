@@ -7,7 +7,7 @@ An AI chat audience for your stream. Fake viewers type into a chat box on your s
 - **what's on screen**: the game, a boss fight, your menu, a "be right back" screen,
 - **what you say**: ask "chat, left or right?" and a few seconds later they answer (and argue about it).
 
-Chat types like real Twitch chat: short, lowercase, sarcastic, with emotes like KEKW and Pog written out as words, and spam waves ("????", "W W W") when something big happens. Each viewer has a name, a colour, and their own way of typing: a backseater, a lurker who only says "KEKW", a playful hater, a newcomer asking "what game is this", a doomer, a mod who says "hydrate". They remember what happened earlier in the stream and refer back to it.
+Chat types like real Twitch chat: short, lowercase, sarcastic, with emotes like KEKW and Pog shown as pictures (see [Emotes](#7-emotes)), and spam waves ("????", "W W W") when something big happens. Each viewer has a name, a colour, and their own way of typing: a backseater, a lurker who only says "KEKW", a playful hater, a newcomer asking "what game is this", a doomer, a mod who says "hydrate". They remember what happened earlier in the stream and refer back to it.
 
 ![The chat overlay on top of a game (demo-mode messages)](docs/preview.png)
 
@@ -97,10 +97,21 @@ On Windows it opens by itself as the TwoFace window. You can also open **http://
 - pause chat, make it talk now, clear it, or switch between quiet, normal and busy,
 - change chat's mood: cheerful, hype, troll, prank, roast and more, or a mix of several,
 - turn glazing on or off: on, chat showers you with compliments; off (the default), no flattery, just reactions,
-- turn emote only on or off: on, viewers only type emoji (😂 🔥 💀 😭), like Twitch's emote-only chat,
+- turn emote only on or off: on, viewers only type emotes and emoji (KEKW, Pog, 😂, 🔥), like Twitch's emote-only chat,
+- manage emotes: download Twitch, BTTV and 7TV emotes again, add your own pictures, or remove any (see [Emotes](#7-emotes)),
 - type a line to chat instead of saying it (good for testing),
 - watch a running estimate of the cost, and how quickly chat answers (seconds until the first message goes up, and until the whole batch is written),
 - read TwoFace's messages, like which Claude account it's using or why it stopped.
+
+### 7. Emotes
+
+Chat types emotes the way Twitch chat does (KEKW, OMEGALUL, Sadge, Pog...), and the overlay, the OBS dock and the control panel show them as pictures.
+
+- **Downloaded emotes.** On the first launch TwoFace downloads about 160 emotes (around 7 MB) into the `emotes` folder: Twitch's global emotes (Kappa, LUL, PogChamp...), BTTV's and 7TV's global emotes, and the most used community emotes from 7TV. After that they're on your PC and nothing is fetched again unless you click **Download emotes again** under **Emotes** in the control panel. Set `emotes.auto_download = false` to download nothing by itself.
+- **Your own emotes.** Under **Emotes** in the control panel, choose a picture (PNG, GIF, WebP or JPG, animated is fine, up to 2 MB), give it a one-word name and click **Add emote**. Chat starts using it within a few seconds, and it's kept for every stream after that. A name you add wins over a downloaded emote with the same name.
+- **Removing one.** Hover over an emote in the control panel and click **×**. A removed downloaded emote comes back when you download emotes again.
+
+The emotes belong to their creators, and Twitch, BTTV and 7TV host them. TwoFace downloads them for your own overlay, so don't share the `emotes` folder. Want emote names as plain text in OBS? Add `?emotes=0` to the overlay URL.
 
 ## Try it free first
 
@@ -116,7 +127,8 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `streamer.description` | A sentence or two about your stream, so chat sounds like they know you. |
 | `chat.mood` | Chat's mood: `cheerful`, `hype`, `wholesome`, `empathetic`, `chill`, `troll`, `prank`, `stupid`, `roast` or `brainrot`. Pick several for a mix, or leave it empty for normal chat. Change it live in the control panel. |
 | `chat.glaze` | `true`: chat showers you with praise. `false` (default): no flattery, just reactions. Also a button in the control panel. |
-| `chat.emote_only` | `true`: like Twitch's emote-only chat, viewers only type emoji (😂 🔥 💀 😭). `false` (default): normal messages. Also a button in the control panel. |
+| `chat.emote_only` | `true`: like Twitch's emote-only chat, viewers only type emotes and emoji (KEKW 😂 🔥). `false` (default): normal messages. Also a button in the control panel. |
+| `emotes.auto_download` | `true` (default): on the first launch, download Twitch, BTTV and 7TV emotes so they show as pictures. `false`: only when you click Download in the control panel. |
 | `chat.speed` | `quiet`, `normal` or `busy`. |
 | `viewers.count` / `viewers.seed` | How many viewers. Keep the same seed to get the same "regulars" every stream. |
 | `viewers.regulars` | Add your own named characters with their own personalities. |
@@ -148,6 +160,7 @@ Everything is in `config.toml`, with comments. The most useful settings:
 - `&fade=45`: messages fade out after 45 seconds.
 - `&header=Chat`: a small title above chat.
 - `&badges=0`: hide the mod/VIP/subscriber badges.
+- `&emotes=0`: show emote names as text instead of pictures.
 
 Example: `http://localhost:8765/overlay?theme=bubble&size=20&fade=60`
 
@@ -255,6 +268,7 @@ twoface/
   director.py    decides when chat talks and spaces messages out like real typing
   brain.py       the Claude prompt, the API connection, and the demo-mode lines
   moods.py       chat moods and glazing: what Claude is told, and the free lines for each
+  emotes.py      emote pictures: downloads from Twitch, BTTV and 7TV, and your own uploads (kept in emotes/)
   subscription.py  the subscription connection (runs Claude Code)
   viewers.py     generates the viewers (names, colours, badges, personalities)
   screen.py      screenshots from OBS or a monitor

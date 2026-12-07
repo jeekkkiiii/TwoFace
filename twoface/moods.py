@@ -162,8 +162,16 @@ EMOTE_GREETINGS = ["👋", "👋👋", "👋😊", "🙋", "🫡", "👋💜", "
 EMOTE_ANSWERS = ["👍", "👍👍", "👎", "✅", "❌", "🤔", "🤷", "⬅️", "➡️", "👍🔥", "❌❌"]
 
 
-def emote_text(who: str) -> str:
-    """What Claude is told while emote only is on. Sent with every batch, so the button works at once."""
+def emote_text(who: str, pictures: bool = False) -> str:
+    """What Claude is told while emote only is on. Sent with every batch, so the button works at once.
+    pictures: this chat has emote pictures, so their names count as emotes too."""
+    if pictures:
+        return ("Emote only is on, like Twitch's emote-only chat: every message is only emotes from this chat's "
+                "emote list (exact spelling) and emoji, nothing else. No other words, names, @mentions or "
+                "punctuation. One to six per message, and repeats are welcome, like real chat spam "
+                "(\"KEKW KEKW\", \"Pog Pog Pog\", \"monkaS\"). Pick ones that fit what just happened. "
+                f"To answer {who}: 👍 ✅ for yes, 👎 ❌ for no, ⬅️ ➡️ for directions, 1️⃣ 2️⃣ 3️⃣ to pick an option. "
+                "Chat's mood and glazing only change which emotes viewers pick.")
     return ("Emote only is on, like Twitch's emote-only chat: every message is only emoji, nothing else. "
             "No words, letters, numbers, names, @mentions, emote codes or punctuation. "
             "One to six emoji per message, and repeats are welcome, like real chat spam (\"😂😂😂\", \"🔥🔥\"). "
@@ -176,10 +184,10 @@ def emote_text(who: str) -> str:
 KEYCAP = re.compile("[0-9#*]\ufe0f?\u20e3")  # 1️⃣ is an emoji, though it starts with a digit
 
 
-def emotes_only(text: str) -> str:
-    """Just the emoji in a message ("" if there are none), for emote only. Claude now and then slips a word
-    in ("😂 lol"): that word is left out."""
-    return " ".join(t for t in text.split() if _is_emoji(t))
+def emotes_only(text: str, names: set[str] | frozenset = frozenset()) -> str:
+    """Just the emoji and emote names (from `names`) in a message ("" if there are none), for emote only.
+    Claude now and then slips a word in ("😂 lol"): that word is left out."""
+    return " ".join(t for t in text.split() if t in names or _is_emoji(t))
 
 
 def _is_emoji(token: str) -> bool:

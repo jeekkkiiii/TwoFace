@@ -53,6 +53,8 @@ DEFAULTS: dict[str, Any] = {
         "pause_seconds": 0.7,
     },
     "server": {"host": "127.0.0.1", "port": 8765, "token": ""},
+    # auto_download: on first launch, fetch Twitch, BTTV and 7TV emote pictures into the emotes/ folder.
+    "emotes": {"auto_download": True},
     # game_first: keep the graphics card for your game and OBS (Whisper on the CPU unless voice.device = "cuda"),
     # and run TwoFace at lower priority so the game and OBS always go first.
     "performance": {"game_first": True},

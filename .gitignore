@@ -10,3 +10,6 @@ twoface.log
 
 # The access token for opening TwoFace from other devices
 access_token.txt
+
+# Emote pictures: downloaded ones and your own uploads
+emotes/

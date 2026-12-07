@@ -19,6 +19,7 @@ from . import desktop
 from .brain import ClaudeBrain, DemoBrain
 from .director import Director
 from .screen import make_grabber
+from .emotes import EmoteStore
 from .server import Hub, PanelLog, access_token, make_app
 from .viewers import build_roster
 
@@ -66,25 +67,26 @@ def lower_priority() -> None:
 
 async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
     roster = build_roster(int(cfg.viewers.count), int(cfg.viewers.seed), cfg.viewers.regulars)
+    emotes = EmoteStore()
     connection = str(cfg.claude.connection).lower()
     if args.demo:
         brain = DemoBrain(cfg, roster)
     elif connection == "api":
-        brain = ClaudeBrain(cfg, roster)
+        brain = ClaudeBrain(cfg, roster, emotes.prompt_names())
     else:
         from .subscription import SubscriptionBrain
 
-        brain = SubscriptionBrain(cfg, roster)
+        brain = SubscriptionBrain(cfg, roster, emotes.prompt_names())
     grabber = make_grabber(cfg)
     hub = Hub()
     loop = asyncio.get_running_loop()
     panel_log = PanelLog(hub, loop)
     logging.getLogger().addHandler(panel_log)
-    director = Director(cfg, roster, brain, grabber, hub)
+    director = Director(cfg, roster, brain, grabber, hub, emotes)
     director_ref = {"director": director}
     voice_ref: dict = {}
 
-    app = make_app(cfg, hub, director_ref, voice_ref)
+    app = make_app(cfg, hub, director_ref, voice_ref, emotes)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     host, port = str(cfg.server.host), int(cfg.server.port)
@@ -159,6 +161,10 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
 
     tasks = [asyncio.create_task(director.run()), asyncio.create_task(status_pump()),
              asyncio.create_task(slow_status())]
+    if bool(cfg.emotes.auto_download) and not emotes.downloaded:
+        # First launch: fetch the Twitch, BTTV and 7TV emote pictures once (a few MB). After that they're on this PC.
+        log.info("Downloading Twitch, BTTV and 7TV emotes for the first time...")
+        tasks.append(asyncio.create_task(emotes.download()))
     closing = asyncio.create_task(window_closed()) if args.app else None
     try:
         done, _ = await asyncio.wait(tasks + ([closing] if closing else []), return_when=asyncio.FIRST_COMPLETED)

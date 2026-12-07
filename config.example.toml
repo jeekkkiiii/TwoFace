@@ -50,7 +50,7 @@ mood = []
 # Glazing: true = chat showers you with praise and compliments, false = no flattery, just reactions.
 # There's an On/Off button for it in the control panel too.
 glaze = false
-# Emote only: true = like Twitch's emote-only chat, viewers only type emoji (😂 🔥 💀 😭).
+# Emote only: true = like Twitch's emote-only chat, viewers only type emotes and emoji (KEKW 😂 🔥).
 # There's an On/Off button for it in the control panel too.
 emote_only = false
 # Seconds between "just watching" batches when you're not talking. Each batch is spread over
@@ -162,6 +162,13 @@ pause_seconds = 0.7
 # false: Whisper uses an NVIDIA graphics card when it can (quicker, more accurate, but it competes with
 # your game for the graphics card while it listens).
 game_first = true
+
+[emotes]
+# Chat's emotes (KEKW, Pog, Sadge...) show as pictures. On the first launch TwoFace downloads Twitch's,
+# BTTV's and 7TV's popular emotes (a few MB) into the emotes/ folder; after that they're on your PC.
+# Download them again, or add your own, under Emotes in the control panel.
+# false: don't download anything by itself (the control panel's Download button still works).
+auto_download = true
 
 [server]
 # The overlay and control panel are served here. Keep 127.0.0.1 unless OBS runs on another PC.

@@ -64,6 +64,8 @@ class Context:
     glaze: bool = False  # True: chat showers the streamer with praise. False: no flattery
     emote_only: bool = False  # True: every message is only emoji, like Twitch's emote-only chat
     to_chat: bool = True  # the speech was said to chat (a question or a follow-up), not just said out loud
+    emotes: list[str] = field(default_factory=list)  # emote pictures added since the system prompt was written
+    has_emotes: bool = False  # this chat has emote pictures (emote only may use them)
 
 
 @dataclass
@@ -114,13 +116,17 @@ def chat_language(cfg, who: str) -> str:
     return lang
 
 
-def build_system_prompt(cfg, roster: list[Viewer]) -> str:
+def build_system_prompt(cfg, roster: list[Viewer], emotes: list[str] | tuple = ()) -> str:
     who = cfg.streamer.name.strip() or "the streamer"
     lines = []
     for v in roster:
         badges = f" [{', '.join(v.badges)}]" if v.badges else ""
         lines.append(f"- {v.name}{badges}: {v.personality}")
     viewers = "\n".join(lines)
+    pictures = ""
+    if emotes:
+        pictures = ("\n- These emotes show up as pictures in this chat, so viewers use them most. Spell them exactly, "
+                    "capitals included, as their own word:\n  " + " ".join(emotes))
     return f"""You are the live chat of {who}'s livestream. You write what the viewers type in chat, in real time.
 
 About the stream: {cfg.streamer.description or "a small, friendly stream."}
@@ -145,7 +151,7 @@ How Twitch chat actually types:
   "chat is it over". Call them by name, "bro" or "streamer"; don't guess pronouns.
 - Twitch emotes, typed as plain words, are a big part of chat: KEKW, OMEGALUL, LUL, Pog, PogU, POGGERS, monkaS, Sadge,
   PepeHands, Copium, Clueless, Aware, ICANT, EZ, Kappa, 5Head, catJAM, NOTED, Stare, D:, BatChest, WAYTOODANK. Use them
-  where a real viewer would, often alone or at the end of a message ("bro is actually doing it Pog", "-2 KEKW").
+  where a real viewer would, often alone or at the end of a message ("bro is actually doing it Pog", "-2 KEKW").{pictures}
 - Big moments start spam waves: several viewers post the same thing or nearly the same ("KEKW", "KEKW KEKW", "OMEGALUL";
   "W", "WWWW"; "?", "??", "???"). Copying a good message someone else just posted is normal.
 - Chat bits come and go: "-2" / "+2", "chat is this real", "first time?", "classic", "every time", "called it",
@@ -203,6 +209,8 @@ def build_user_text(cfg, ctx: Context) -> str:
         parts.append("Recent chat, oldest first:\n" + "\n".join(f"{u}: {t}" for u, t in ctx.recent_chat))
     else:
         parts.append("Chat is empty so far.")
+    if ctx.emotes:
+        parts.append("New emotes in chat, shown as pictures (spell them exactly): " + " ".join(ctx.emotes))
     lo, hi = ctx.count
     if ctx.speech and ctx.to_chat:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
@@ -211,7 +219,7 @@ def build_user_text(cfg, ctx: Context) -> str:
             parts.append(mood_text(ctx.moods))
         parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
         if ctx.emote_only:
-            parts.append(emote_text(who))
+            parts.append(emote_text(who, ctx.has_emotes))
         parts.append(f"Write {lo} to {hi} new messages. Most of them answer what {who} just said to chat.")
     elif ctx.speech:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
@@ -221,7 +229,7 @@ def build_user_text(cfg, ctx: Context) -> str:
             parts.append(mood_text(ctx.moods))
         parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
         if ctx.emote_only:
-            parts.append(emote_text(who))
+            parts.append(emote_text(who, ctx.has_emotes))
         ask = (f"Write {lo} to {hi} new messages. Chat is watching, like viewers of a video: nobody answers {who} "
                f"or replies as if spoken to. Some react to what {who} said, the rest to what's on screen.")
         if ctx.spread >= 5:
@@ -233,7 +241,7 @@ def build_user_text(cfg, ctx: Context) -> str:
             parts.append(mood_text(ctx.moods))
         parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
         if ctx.emote_only:
-            parts.append(emote_text(who))
+            parts.append(emote_text(who, ctx.has_emotes))
         ask = f"Write {lo} to {hi} new messages."
         if ctx.spread >= 20:
             ask += (f" They'll appear one by one over the next {int(ctx.spread)} seconds,"
@@ -374,9 +382,10 @@ class ClaudeBrain:
     billing = "api"
     streams = True  # hands messages over while Claude is still writing
 
-    def __init__(self, cfg, roster: list[Viewer]):
+    def __init__(self, cfg, roster: list[Viewer], emotes: list[str] | tuple = ()):
         self.cfg = cfg
         self.roster = roster
+        self.emotes = list(emotes)  # the emote names in the system prompt
         self.names = {v.name for v in roster}
         self.model = str(cfg.claude.model)
         self.usage = Usage()
@@ -386,7 +395,7 @@ class ClaudeBrain:
         # With no key in config, the SDK uses ANTHROPIC_API_KEY or an `ant auth login` profile.
         self.client = anthropic.AsyncAnthropic(api_key=key) if key else anthropic.AsyncAnthropic()
         # Frozen once per session so the prompt cache can reuse it on every call.
-        self.system = [{"type": "text", "text": build_system_prompt(cfg, roster), "cache_control": {"type": "ephemeral"}}]
+        self.system = [{"type": "text", "text": build_system_prompt(cfg, roster, self.emotes), "cache_control": {"type": "ephemeral"}}]
 
     async def generate(self, ctx: Context, on_message=None) -> Batch | None:
         content = user_content(self.cfg, ctx)

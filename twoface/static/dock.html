@@ -49,6 +49,7 @@
   .badge.sub { background: #7c3aed; }
   .mention { font-weight: 700; }
   .empty { color: var(--dim); font-style: italic; }
+  .emote { height: 1.9em; width: auto; vertical-align: middle; margin: -0.35em 0.05em; }
   #more {
     position: absolute; left: 50%; transform: translateX(-50%); bottom: 46px; display: none;
     background: var(--accent); border-color: var(--accent);
@@ -64,7 +65,7 @@
 <div id="bar">
   <button id="pause" title="Pause or resume chat">Pause</button>
   <button id="now" title="Chat writes a batch right now">Chat now</button>
-  <button id="emote" title="Viewers only type emoji">Emote only</button>
+  <button id="emote" title="Viewers only type emotes and emoji">Emote only</button>
   <button id="glaze" title="Chat showers you with compliments">Glazing</button>
   <button id="clear" title="Clear chat, here and on stream">Clear</button>
 </div>
@@ -117,8 +118,17 @@
     name.style.color = ev.color;
     msg.appendChild(name);
     msg.appendChild(el("span", "colon", ":"));
-    for (const part of String(ev.text).split(/(@\w+)/g)) {  // text as text, never HTML
-      if (part) msg.appendChild(part.startsWith("@") ? el("span", "mention", part) : document.createTextNode(part));
+    for (const word of String(ev.text).split(/(\s+)/)) {  // text as text, never HTML
+      if (!word) continue;
+      if (emotes.has(word)) {  // an emote name: its picture
+        const img = el("img", "emote");
+        img.src = emotes.get(word); img.alt = word; img.title = word;
+        msg.appendChild(img);
+        continue;
+      }
+      for (const part of word.split(/(@\w+)/g)) {
+        if (part) msg.appendChild(part.startsWith("@") ? el("span", "mention", part) : document.createTextNode(part));
+      }
     }
     chat.appendChild(msg);
     while (chat.children.length > MAX) chat.firstElementChild.remove();
@@ -127,6 +137,7 @@
   }
 
   let ws = null, paused = false, emote = false, glaze = false;
+  let emotes = new Map();  // emote name -> picture URL
   const send = (cmd) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(cmd)); };
 
   function onStatus(s) {
@@ -162,6 +173,7 @@
       if (ev.type === "chat") add(ev);
       else if (ev.type === "clear") chat.replaceChildren(el("div", "empty", "Chat cleared."));
       else if (ev.type === "status") onStatus(ev);
+      else if (ev.type === "emotes") emotes = new Map(ev.emotes.map((e) => [e.name, e.url]));
     };
     ws.onclose = () => {
       $("state").textContent = "TwoFace isn't running. Reconnecting...";
