@@ -36,6 +36,8 @@ It's handy for practising talking on stream, for keeping your energy up when nob
 
 Click **Code → Download ZIP** on GitHub and unzip it somewhere, for example `Documents\TwoFace`.
 
+You only do this once: after that, TwoFace [updates itself](#updates) every time it starts.
+
 ### 2. Connect it to your Claude subscription
 
 TwoFace uses your own Claude plan through **Claude Code**, Anthropic's command-line app. You sign in to Claude Code yourself, and TwoFace runs it in the background. TwoFace never sees or stores your login.
@@ -128,6 +130,7 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `chat.mood` | Chat's mood: `cheerful`, `hype`, `wholesome`, `empathetic`, `chill`, `troll`, `prank`, `stupid`, `roast` or `brainrot`. Pick several for a mix, or leave it empty for normal chat. Change it live in the control panel. |
 | `chat.glaze` | `true`: chat showers you with praise. `false` (default): no flattery, just reactions. Also a button in the control panel. |
 | `chat.emote_only` | `true`: like Twitch's emote-only chat, viewers only type emotes and emoji (KEKW 😂 🔥). `false` (default): normal messages. Also a button in the control panel. |
+| `updates.auto` | `true` (default): TwoFace installs the newest version from GitHub each time it starts. `false`: it only tells you. See [Updates](#updates). |
 | `emotes.auto_download` | `true` (default): on the first launch, download Twitch, BTTV and 7TV emotes so they show as pictures. `false`: only when you click Download in the control panel. |
 | `chat.speed` | `quiet`, `normal` or `busy`. |
 | `viewers.count` / `viewers.seed` | How many viewers. Keep the same seed to get the same "regulars" every stream. |
@@ -203,6 +206,16 @@ The control panel shows how many batches chat has written, and what they would h
 
 **With an API account** (`connection = "api"`), the default Opus model costs roughly **US$0.50–1.60 per hour** (more the more you talk), Sonnet about half that, and Haiku a few cents. `claude.ambient_model = "claude-haiku-5-5"` uses Haiku for the batches where chat is just watching and keeps your main model for replies to you. The panel shows a running estimate. Your Claude Console usage page has the exact numbers.
 
+## Updates
+
+TwoFace keeps itself up to date. Every time it starts, it asks GitHub whether there's a newer version. If there is, it downloads it, installs it and restarts. That takes a few seconds, or a few minutes when the update needs new packages (on Windows a pop-up tells you then). The control panel's **Messages from TwoFace** says what's new.
+
+- **What it never touches:** your `config.toml`, your `emotes` folder, `access_token.txt`, `twoface.log` and the Python setup in `.venv`. New settings get their default until you add them to `config.toml` (see `config.example.toml`).
+- **When it can't update** (you're offline, GitHub is down, or installing a package fails), it starts the version you have and tries again next time. A half-finished update can't happen: new packages are installed before any file is replaced.
+- **To update only when you choose:** set `updates.auto = false` in `config.toml`. TwoFace then only tells you in the control panel when there's an update. To install it, start once with `start.bat --update` (or `./start.sh --update`).
+- **To skip the check once,** start with `--no-update`.
+- **If you downloaded TwoFace with git** (`git clone`), it never updates itself, so it won't overwrite your work: use `git pull`.
+
 ## Tips
 
 - **Chat seeing itself:** if the chat overlay is in the scene chat watches, it can see its own messages. It's told to ignore them, but setting `screen.source` to your game or display capture source is cleaner.
@@ -269,6 +282,7 @@ twoface/
   brain.py       the Claude prompt, the API connection, and the demo-mode lines
   moods.py       chat moods and glazing: what Claude is told, and the free lines for each
   emotes.py      emote pictures: downloads from Twitch, BTTV and 7TV, and your own uploads (kept in emotes/)
+  updater.py     updates TwoFace from GitHub when it starts
   subscription.py  the subscription connection (runs Claude Code)
   viewers.py     generates the viewers (names, colours, badges, personalities)
   screen.py      screenshots from OBS or a monitor
@@ -277,4 +291,4 @@ twoface/
   static/        overlay.html, panel.html and dock.html (the chat dock inside OBS)
 ```
 
-Command-line options: `--demo`, `--list-mics`, `--port N`, `--config path`, `--verbose`.
+Command-line options: `--demo`, `--list-mics`, `--port N`, `--config path`, `--update`, `--no-update`, `--verbose`.
