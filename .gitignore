@@ -13,3 +13,8 @@ access_token.txt
 
 # Emote pictures: downloaded ones and your own uploads
 emotes/
+
+# The auto-updater: which version is installed, and files it's still swapping in
+.twoface-version
+start.bat.new
+*.update-tmp

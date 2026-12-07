@@ -170,6 +170,15 @@ game_first = true
 # false: don't download anything by itself (the control panel's Download button still works).
 auto_download = true
 
+[updates]
+# true: every time TwoFace starts, it checks GitHub and installs the newest version by itself (a few
+# seconds; longer when an update needs new packages). Your config.toml, emotes and Python setup stay as they are.
+# false: it only tells you in the control panel when there's an update. Start it with --update to install it.
+auto = true
+# Where updates come from. Leave these unless you run your own copy of TwoFace on GitHub.
+repo = "jeekkkiiii/twoface"
+branch = "main"
+
 [server]
 # The overlay and control panel are served here. Keep 127.0.0.1 unless OBS runs on another PC.
 host = "127.0.0.1"

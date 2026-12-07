@@ -15,7 +15,7 @@ import time
 from aiohttp import web
 
 from . import config as config_mod
-from . import desktop
+from . import desktop, updater
 from .brain import ClaudeBrain, DemoBrain
 from .director import Director
 from .screen import make_grabber
@@ -42,6 +42,8 @@ def parse_args(argv=None):
     p.add_argument("--list-mics", action="store_true", help="list microphones and exit")
     p.add_argument("--port", type=int, help="override server.port")
     p.add_argument("--verbose", action="store_true", help="more logging")
+    p.add_argument("--update", action="store_true", help="install the newest version now, even if updates.auto is off")
+    p.add_argument("--no-update", action="store_true", help="don't check for a newer version this time")
     return p.parse_args(argv)
 
 
@@ -82,6 +84,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
     loop = asyncio.get_running_loop()
     panel_log = PanelLog(hub, loop)
     logging.getLogger().addHandler(panel_log)
+    updater.announce()  # just updated: say what's new in the control panel too
     director = Director(cfg, roster, brain, grabber, hub, emotes)
     director_ref = {"director": director}
     voice_ref: dict = {}
@@ -209,6 +212,9 @@ def main(argv=None) -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     # obsws_python prints a full traceback on every failed connect; the control panel explains it instead.
     logging.getLogger("obsws_python").setLevel(logging.CRITICAL)
+    if not args.list_mics and not args.no_update and updater.update(cfg, force=args.update):
+        updater.restart()  # the new version starts in this one's place
+        return
     if bool(cfg.performance.game_first) and not args.list_mics:
         lower_priority()
     if args.list_mics:
