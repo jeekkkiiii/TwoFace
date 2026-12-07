@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 from aiohttp import WSMsgType, web
 
+from . import categories
 from . import emotes as emotes_mod
 from .moods import MOODS, parse_moods
 
@@ -169,6 +170,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) ->
                 "transcript": [{"t": t, "text": x, "source": src, "to_chat": c} for t, x, src, c in d.transcript],
                 "port": int(cfg.server.port),
                 "moods": {name: about for name, (about, _, _) in MOODS.items()},
+                "categories": categories.public(),
                 "log": list(hub.log),
                 "token": token,  # this panel already proved it has it: for the OBS link it shows
             }))
@@ -224,6 +226,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) ->
             d.set_glaze(cmd["value"])
         elif kind == "emote_only" and isinstance(cmd.get("value"), bool):
             d.set_emote_only(cmd["value"])
+        elif kind == "category" and isinstance(cmd.get("value"), str):
+            d.set_category(cmd["value"])
         elif kind == "emotes_download" and emotes is not None and not emotes.busy:
             task = asyncio.ensure_future(emotes.download())
             background.add(task)

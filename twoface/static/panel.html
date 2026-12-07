@@ -28,6 +28,7 @@
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: radial-gradient(ellipse at 50% -10%, #1d1f2e 0, var(--bg) 60%) fixed; color: var(--text); font-size: 14px; }
   header {
     display: flex; align-items: center; gap: 12px; padding: 12px 20px; position: relative;
@@ -40,11 +41,33 @@
   }
   #conn { font-size: 12px; color: var(--dim); }
   #app-hint { margin-left: auto; font-size: 12px; color: var(--dim); }
+  /* Three columns across the whole window: controls left, chat in the middle, the rest right. */
   main {
-    display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 16px;
-    padding: 16px 20px; max-width: 1280px;
+    display: grid; gap: 16px; padding: 16px 20px;
+    grid-template-columns: minmax(320px, 400px) minmax(440px, 1fr) minmax(320px, 420px);
+    grid-template-areas: "left center right";
   }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .left { grid-area: left; } .center { grid-area: center; } .right { grid-area: right; }
+  /* The middle column stays in view and fills the window: chat on top, what chat heard below. */
+  .center { position: sticky; top: 16px; align-self: start; height: calc(100vh - 32px - var(--header, 58px)); }
+  .chat-box { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .chat-box #chat { flex: 1; height: auto; min-height: 200px; }
+  .heard-box { flex: none; }
+  .say-row { margin-top: 12px; }
+  #say { font-size: 15px; padding: 10px 14px; }
+  #now-streaming { text-transform: none; letter-spacing: 0; color: var(--purple); font-weight: 600; margin-left: 6px; }
+  #now-streaming:empty { display: none; }
+  #category { width: 100%; }
+  /* Narrower windows: chat on the right, everything else stacked on the left. */
+  @media (max-width: 1280px) {
+    main { grid-template-columns: minmax(300px, 400px) 1fr; grid-template-areas: "left center" "right center"; }
+  }
+  /* Phone-sized: one column, chat first. */
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; grid-template-areas: "center" "left" "right"; }
+    .center { position: static; height: auto; }
+    .chat-box #chat { height: 420px; flex: none; }
+  }
   .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 10px; }
@@ -79,7 +102,7 @@
   code { background: var(--raised); color: var(--cyan); padding: 2px 6px; border-radius: 5px; font-size: 12.5px; }
   #shot { width: 100%; border-radius: 8px; display: none; margin-top: 10px; border: 1px solid var(--line); }
   #chat, #heard { height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-  #heard { height: 180px; }
+  #heard { height: 150px; }
   .line { line-height: 1.4; overflow-wrap: anywhere; }
   .line .n { font-weight: 700; }
   .line .t { color: var(--dim); font-size: 11px; margin-right: 6px; }
@@ -116,7 +139,7 @@
   <span id="app-hint" hidden>Closing this window stops TwoFace. Minimise it to keep chat going.</span>
 </header>
 <main>
-  <div class="col">
+  <div class="col left">
     <section>
       <h2>Status</h2>
       <div class="status">
@@ -129,6 +152,18 @@
         </span>
       </div>
       <img id="shot" alt="Last screenshot chat saw">
+    </section>
+
+    <section id="stream-box">
+      <h2>What you're streaming</h2>
+      <select id="category" aria-label="What you're streaming">
+        <option value="">Not set: chat goes by the screen</option>
+      </select>
+      <div class="row" id="other-row" style="margin-top:8px" hidden>
+        <input type="text" id="other-game" placeholder="Game name, then Enter" maxlength="60">
+        <button id="other-set">Set</button>
+      </div>
+      <p class="hint">Chat talks like that game's community: its characters, maps, slang and memes. It switches in a few seconds and is remembered next time.</p>
     </section>
 
     <section>
@@ -163,10 +198,37 @@
         </div>
       </div>
       <p class="hint">On: like Twitch's emote-only chat, viewers only type emotes and emoji (KEKW, Pog, 😂, 🔥...).</p>
-      <div class="row" style="margin-top:12px">
-        <input type="text" id="say" placeholder="Type something to say to chat, then Enter">
+    </section>
+
+    <section id="browser-mic" hidden>
+      <h2>Browser mic</h2>
+      <div class="row">
+        <button id="mic" class="primary">Start browser mic</button>
+        <span id="interim" style="color:var(--dim)"></span>
+      </div>
+      <p class="hint">Uses your browser's speech recognition. Works in Chrome or Edge (not inside OBS). Keep this tab open while you stream.</p>
+    </section>
+  </div>
+
+  <div class="col center">
+    <section class="chat-box">
+      <h2>Chat <span id="now-streaming"></span></h2>
+      <div id="chat"><span class="empty">Chat will appear here...</span></div>
+      <div class="row say-row">
+        <input type="text" id="say" placeholder="Say something to chat, then Enter">
       </div>
       <p class="hint">Typed lines count as if you said them out loud: handy for testing or when your mic is off.</p>
+    </section>
+    <section class="heard-box">
+      <h2>What chat heard</h2>
+      <div id="heard"><span class="empty">Nothing yet. Talk, or type a line under the chat.</span></div>
+    </section>
+  </div>
+
+  <div class="col right">
+    <section>
+      <h2>What chat thinks is happening</h2>
+      <ul id="notes"><li class="empty">Nothing yet.</li></ul>
     </section>
 
     <section>
@@ -190,13 +252,9 @@
       <div id="emote-grid"><span class="empty">No emotes yet.</span></div>
     </section>
 
-    <section id="browser-mic" hidden>
-      <h2>Browser mic</h2>
-      <div class="row">
-        <button id="mic" class="primary">Start browser mic</button>
-        <span id="interim" style="color:var(--dim)"></span>
-      </div>
-      <p class="hint">Uses your browser's speech recognition. Works in Chrome or Edge (not inside OBS). Keep this tab open while you stream.</p>
+    <section>
+      <h2>Messages from TwoFace</h2>
+      <div id="log"><span class="empty">Nothing yet.</span></div>
     </section>
 
     <section>
@@ -224,25 +282,6 @@
         Chat inside OBS, with quick controls: Docks &gt; Custom Browser Docks (View &gt; Docks in older OBS).
         Name it TwoFace, paste this URL, click Apply, then drag the dock where you like.
       </p>
-    </section>
-  </div>
-
-  <div class="col">
-    <section>
-      <h2>Chat</h2>
-      <div id="chat"><span class="empty">Chat will appear here...</span></div>
-    </section>
-    <section>
-      <h2>What chat heard</h2>
-      <div id="heard"><span class="empty">Nothing yet. Talk, or type a line on the left.</span></div>
-    </section>
-    <section>
-      <h2>What chat thinks is happening</h2>
-      <ul id="notes"><li class="empty">Nothing yet.</li></ul>
-    </section>
-    <section>
-      <h2>Messages from TwoFace</h2>
-      <div id="log"><span class="empty">Nothing yet.</span></div>
     </section>
   </div>
 </main>
@@ -279,6 +318,39 @@
     const s = document.createElement("span"); if (cls) s.className = cls; s.textContent = text;
     if (color) s.style.color = color; return s;
   }
+
+  // ---- What you're streaming ----
+  let category = "", known = new Set();
+  const OTHER = "__other";
+  function fillCategories(list) {
+    const sel = $("category");
+    sel.replaceChildren(sel.querySelector('option[value=""]') || new Option("Not set: chat goes by the screen", ""));
+    const groups = new Map();
+    for (const c of list) {
+      if (!groups.has(c.group)) { const g = document.createElement("optgroup"); g.label = c.group; groups.set(c.group, g); sel.appendChild(g); }
+      groups.get(c.group).appendChild(new Option(c.name, c.name));
+    }
+    sel.appendChild(new Option("Another game...", OTHER));
+    known = new Set(list.map((c) => c.name));
+    showCategory(category, true);
+  }
+  function showCategory(name, force) {
+    if (name === category && !force) return;
+    category = name;
+    const mine = name && !known.has(name);  // a game you typed in yourself
+    $("category").value = mine ? OTHER : name;
+    $("other-row").hidden = !mine;
+    if (mine && document.activeElement !== $("other-game")) $("other-game").value = name;
+    $("now-streaming").textContent = name ? "· " + name : "";
+  }
+  $("category").onchange = () => {
+    const v = $("category").value;
+    if (v === OTHER) { $("other-row").hidden = false; $("other-game").focus(); return; }
+    send({ type: "category", value: v });
+  };
+  function setOther() { const v = $("other-game").value.trim(); if (v) send({ type: "category", value: v }); }
+  $("other-set").onclick = setOther;
+  $("other-game").addEventListener("keydown", (e) => { if (e.key === "Enter") setOther(); });
 
   // ---- Emotes ----
   let emotes = new Map(), emoteList = [];  // name -> picture URL; and the list, your own first
@@ -391,6 +463,7 @@
     for (const b of $("speed").children) b.classList.toggle("sel", b.dataset.v === s.speed);
     for (const b of $("glaze").children) b.classList.toggle("sel", (b.dataset.v === "on") === !!s.glaze);
     for (const b of $("emote-only").children) b.classList.toggle("sel", (b.dataset.v === "on") === !!s.emote_only);
+    showCategory(s.category || "");
     moods = s.moods || [];
     for (const b of $("moods").children) b.classList.toggle("sel", b.dataset.v ? moods.includes(b.dataset.v) : !moods.length);
     $("mood-now").textContent = moods.length ? "· " + moods.join(" + ") : "";
@@ -455,6 +528,7 @@
           dockUrl = location.origin + "/dock?token=" + encodeURIComponent(ev.token); $("dock-url").textContent = dockUrl;
         }
         voiceEngine = ev.voice_engine; language = ev.language;
+        fillCategories(ev.categories || []);
         const box = $("moods"), normal = box.firstElementChild;
         box.replaceChildren(normal);
         for (const [name, about] of Object.entries(ev.moods || {})) {
@@ -467,7 +541,7 @@
         if (!(ev.log || []).length) $("log").appendChild(span("empty", "Nothing yet."));
         for (const l of ev.log || []) logLine(l);
         $("heard").replaceChildren();
-        if (!ev.transcript.length) $("heard").appendChild(span("empty", "Nothing yet. Talk, or type a line on the left."));
+        if (!ev.transcript.length) $("heard").appendChild(span("empty", "Nothing yet. Talk, or type a line under the chat."));
         for (const t of ev.transcript) heardLine(t);
         $("browser-mic").hidden = voiceEngine !== "browser";
         if (voiceEngine === "off") { $("s-voice").textContent = "off (type lines below instead)"; setDot("d-voice", ""); }

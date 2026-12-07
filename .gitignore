@@ -18,3 +18,6 @@ emotes/
 .twoface-version
 start.bat.new
 *.update-tmp
+
+# What you last picked in the control panel (what you're streaming)
+twoface_state.json

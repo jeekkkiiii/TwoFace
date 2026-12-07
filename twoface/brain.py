@@ -14,6 +14,7 @@ import anthropic
 
 from .moods import (EMOTE_ANSWERS, EMOTE_GREETINGS, EMOTE_LINES, FLATTERY, GLAZE_ANSWERS, GLAZE_LINES, MOODS,
                     emote_text, glaze_text, mood_text)
+from . import categories
 from .viewers import Viewer
 
 log = logging.getLogger("twoface.brain")
@@ -66,6 +67,7 @@ class Context:
     to_chat: bool = True  # the speech was said to chat (a question or a follow-up), not just said out loud
     emotes: list[str] = field(default_factory=list)  # emote pictures added since the system prompt was written
     has_emotes: bool = False  # this chat has emote pictures (emote only may use them)
+    category: str = ""  # what's being streamed (a game or Just Chatting), picked in the control panel
 
 
 @dataclass
@@ -198,6 +200,8 @@ Leave the NOTE line out when nothing new happened."""
 def build_user_text(cfg, ctx: Context) -> str:
     who = cfg.streamer.name.strip() or "The streamer"
     parts = [f"Stream time: {_clock(ctx.stream_seconds)}" + (f" | OBS scene: {ctx.scene}" if ctx.scene else "")]
+    if ctx.category:
+        parts.append(categories.describe(ctx.category))
     if ctx.image is None:
         parts.append({
             "unchanged": "(No new screenshot: the screen hasn't changed.)",

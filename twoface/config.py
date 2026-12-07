@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / "config.example.toml"
 
 DEFAULTS: dict[str, Any] = {
-    "streamer": {"name": "", "description": "", "language": "auto"},
+    "streamer": {"name": "", "description": "", "language": "auto", "category": ""},
     "claude": {"connection": "subscription", "model": "claude-opus-5-5", "effort": "low", "api_key": "", "cli_path": "",
                "stop_at_percent": 95, "ambient_model": ""},
     "chat": {

@@ -93,9 +93,10 @@ Drag it where you want it. Done!
 
 ### 6. The control panel
 
-On Windows it opens by itself as the TwoFace window. You can also open **http://localhost:8765/panel** in any browser. Here you can:
+On Windows it opens by itself as the TwoFace window. You can also open **http://localhost:8765/panel** in any browser. Chat is in the middle, with the box to type to chat under it; the controls are on the left and emotes, usage and the OBS links on the right. Here you can:
 
 - check that chat can see your screen (it shows the last screenshot) and hear you (mic level meter and "what chat heard"),
+- pick what you're streaming (Overwatch 2, Valorant, League of Legends, Just Chatting and about 50 more, or type in any other game): chat then talks like that game's community, with its characters, maps, slang and memes,
 - pause chat, make it talk now, clear it, or switch between quiet, normal and busy,
 - change chat's mood: cheerful, hype, troll, prank, roast and more, or a mix of several,
 - turn glazing on or off: on, chat showers you with compliments; off (the default), no flattery, just reactions,
@@ -126,6 +127,7 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | Setting | What it does |
 | --- | --- |
 | `streamer.name` | What chat calls you. |
+| `streamer.category` | What you're streaming, like `"Overwatch 2"` or `"Just Chatting"`, so chat talks like that community. Easier to pick in the control panel, which remembers it. |
 | `streamer.description` | A sentence or two about your stream, so chat sounds like they know you. |
 | `chat.mood` | Chat's mood: `cheerful`, `hype`, `wholesome`, `empathetic`, `chill`, `troll`, `prank`, `stupid`, `roast` or `brainrot`. Pick several for a mix, or leave it empty for normal chat. Change it live in the control panel. |
 | `chat.glaze` | `true`: chat showers you with praise. `false` (default): no flattery, just reactions. Also a button in the control panel. |
@@ -281,6 +283,7 @@ twoface/
   director.py    decides when chat talks and spaces messages out like real typing
   brain.py       the Claude prompt, the API connection, and the demo-mode lines
   moods.py       chat moods and glazing: what Claude is told, and the free lines for each
+  categories.py  what you're streaming: the game list and what chat is told about each
   emotes.py      emote pictures: downloads from Twitch, BTTV and 7TV, and your own uploads (kept in emotes/)
   updater.py     updates TwoFace from GitHub when it starts
   subscription.py  the subscription connection (runs Claude Code)
