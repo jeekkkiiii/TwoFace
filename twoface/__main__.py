@@ -27,6 +27,13 @@ log = logging.getLogger("twoface")
 WINDOW_GRACE = 4  # seconds after the window closes, in case it was only reloading
 
 
+def app_url(cfg) -> str:
+    """The control panel's address for TwoFace's own window. v= changes every time, so the window always
+    loads the page fresh: a copy it saved from an older version can never be shown after an update."""
+    return (desktop.panel_url(cfg) + f"?app=1&v={int(time.time())}"
+            + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))
+
+
 class CantStart(Exception):
     pass
 
@@ -102,7 +109,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
             # Clicked twice? The first TwoFace may still be starting: show its window instead.
             for _ in range(20):
                 if desktop.already_running(cfg):
-                    desktop.open_window(desktop.panel_url(cfg) + "?app=1" + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))
+                    desktop.open_window(app_url(cfg))
                     return
                 await asyncio.sleep(0.5)
         raise CantStart(f"Couldn't start on port {port} ({e.strerror}). Is TwoFace already running? "
@@ -134,7 +141,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
        http://{shown}:{port}/dock{q}
 """ + ("  Closing the TwoFace window stops it.\n" if args.app else "  Press Ctrl+C to stop.\n"))
     if args.app:
-        desktop.open_window(desktop.panel_url(cfg) + "?app=1" + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))
+        desktop.open_window(app_url(cfg))
 
     async def status_pump():
         # Mic level and status for the control panel.
@@ -201,7 +208,7 @@ def main(argv=None) -> None:
     if args.port:
         cfg.server.port = args.port
     if args.app and desktop.already_running(cfg):
-        desktop.open_window(desktop.panel_url(cfg) + "?app=1" + (f"&token={access_token(cfg)}" if access_token(cfg) else ""))  # already running: just show its window
+        desktop.open_window(app_url(cfg))  # already running: just show its window
         return
     if windowed:
         desktop.write_to_log_file()
