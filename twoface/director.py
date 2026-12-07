@@ -16,6 +16,7 @@ def _words(text: str) -> set[str]:
 
 
 from .brain import SPEEDS, Batch, Context, DemoBrain, batch_size
+from . import categories
 from .moods import OLD_TONES, emotes_only, parse_moods
 from .screen import Grabber, Shot, _fingerprint, looks_same, shrink
 from .viewers import Viewer
@@ -77,6 +78,8 @@ class Director:
         self.moods = parse_moods(cfg.chat.mood) or OLD_TONES.get(str(cfg.chat.tone).lower(), [])
         self.glaze = bool(getattr(cfg.chat, "glaze", False))
         self.emote_only = bool(getattr(cfg.chat, "emote_only", False))
+        # What's being streamed: what you picked last time, else streamer.category from config.toml.
+        self.category = categories.load_saved(getattr(cfg.streamer, "category", ""))
 
         self.chat_log: deque[tuple[str, str]] = deque(maxlen=30)  # what's been shown
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
@@ -156,6 +159,19 @@ class Director:
         if on == self.emote_only:
             return
         self.emote_only = on
+        self._restyle()
+
+    def set_category(self, name: str) -> None:
+        """What's being streamed changed: chat talks like that game's community from the next batch on."""
+        name = categories.clean(name)
+        if name == self.category:
+            return
+        self.category = name
+        categories.save(name)
+        if name:
+            log.info("Chat now knows you're streaming %s.", name)
+        else:
+            log.info("Nothing picked for what you're streaming: chat goes by the screen.")
         self._restyle()
 
     def _restyle(self) -> None:
@@ -296,6 +312,7 @@ class Director:
             emote_only=self.emote_only,
             emotes=self._new_emotes(),
             has_emotes=bool(self.emotes and self.emotes.names()),
+            category=self.category,
         )
         self._begin(trigger, spread, ctx.count)
         if getattr(self.brain, "streams", False):
@@ -438,6 +455,7 @@ class Director:
             "moods": self.moods,
             "glaze": self.glaze,
             "emote_only": self.emote_only,
+            "category": self.category,
             "uptime": time.time() - self.started,
             "calls": u.calls,
             "errors": u.errors,

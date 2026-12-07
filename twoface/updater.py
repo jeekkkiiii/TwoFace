@@ -28,7 +28,7 @@ log = logging.getLogger("twoface.update")
 
 STATE = ROOT / ".twoface-version"  # the version installed: commit, its message, and its files
 # Never replaced or removed by an update: yours, or made on this PC.
-KEEP_FILES = {"config.toml", "access_token.txt", "twoface.log", ".twoface-version"}
+KEEP_FILES = {"config.toml", "access_token.txt", "twoface.log", ".twoface-version", "twoface_state.json"}
 KEEP_DIRS = {".venv", "emotes", ".git", "__pycache__"}
 JUST_UPDATED = "TWOFACE_UPDATED"  # set for the restarted TwoFace: say what changed, don't check again
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)

@@ -9,6 +9,9 @@ description = "A small, chill variety stream. Mostly games, some chatting."
 # Language chat types in. "auto" = whatever language you're speaking (chat switches when you do).
 # Or a language name, like "English" or "Spanish", to always type in that one.
 language = "auto"
+# What you're streaming, like "Overwatch 2", "Valorant" or "Just Chatting". Chat talks like that game's
+# community. Easier: pick it in the control panel (it's remembered). This is only used until you do.
+category = ""
 
 [claude]
 # How TwoFace reaches Claude:
