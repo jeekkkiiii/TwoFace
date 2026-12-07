@@ -7,7 +7,7 @@ An AI chat audience for your stream. Fake viewers type into a chat box on your s
 - **what's on screen**: the game, a boss fight, your menu, a "be right back" screen,
 - **what you say**: ask "chat, left or right?" and a few seconds later they answer (and argue about it).
 
-Each viewer has a name, a colour, and a personality: a backseat gamer, a lurker who only says "lol", a friendly roaster, a newcomer asking questions, a mod who reminds you to drink water. They remember what happened earlier in the stream and refer back to it.
+Chat types like real Twitch chat: short, lowercase, sarcastic, with emotes like KEKW and Pog written out as words, and spam waves ("????", "W W W") when something big happens. Each viewer has a name, a colour, and their own way of typing: a backseater, a lurker who only says "KEKW", a playful hater, a newcomer asking "what game is this", a doomer, a mod who says "hydrate". They remember what happened earlier in the stream and refer back to it.
 
 ![The chat overlay on top of a game (demo-mode messages)](docs/preview.png)
 
