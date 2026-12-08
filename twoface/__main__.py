@@ -116,7 +116,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
                         f"Otherwise pick another port: set server.port in config.toml, or start with --port.")
 
     engine = str(cfg.voice.engine).lower()
-    if engine == "whisper":
+    if engine in ("whisper", "qwen3"):
         from .voice import WhisperListener
 
         listener = WhisperListener(cfg, loop, director.on_speech)
@@ -215,7 +215,7 @@ def main(argv=None) -> None:
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
-    for noisy in ("httpx", "httpx2", "anthropic", "faster_whisper"):
+    for noisy in ("httpx", "httpx2", "anthropic", "faster_whisper", "sherpa_onnx"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     # obsws_python prints a full traceback on every failed connect; the control panel explains it instead.
     logging.getLogger("obsws_python").setLevel(logging.CRITICAL)

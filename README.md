@@ -143,7 +143,7 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `voice.words` | Names and words chat should hear right: your games, friends, channel. Example: `["Elden Ring", "Malenia", "Sam"]`. Your name and "chat" are always included. |
 | `voice.whisper_model` | `auto` (default): the most accurate speech-to-text model that's quick where it runs (`large-v3-turbo` on an NVIDIA graphics card, otherwise `small`). Or name one: `tiny`, `base`, `small`, `medium`, `large-v3-turbo`. |
 | `performance.game_first` | `true` (default): your game and OBS go first. Speech-to-text stays off the graphics card and TwoFace runs at lower priority. `false`: speech-to-text uses an NVIDIA graphics card when it can. See [Keeping your game smooth](#keeping-your-game-smooth). |
-| `voice.engine` | `whisper` (local, private, hears every language), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
+| `voice.engine` | `whisper` (local, private, hears every language), `qwen3` (a tryout: local Qwen3-ASR, see [Trying Qwen3-ASR](#trying-qwen3-asr-instead-of-whisper)), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
 | `claude.model` | Which Claude model writes chat (see [Usage](#usage-and-costs)). |
 | `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
@@ -251,6 +251,18 @@ If your graphics card has room to spare (a light game, or a second graphics card
 
 Start TwoFace again. The control panel shows which model is listening and where ("Whisper large-v3-turbo on the graphics card"). If the graphics card can't be used, TwoFace uses the CPU instead and says why in `twoface.log`.
 
+### Trying Qwen3-ASR instead of Whisper
+
+`voice.engine = "qwen3"` swaps Whisper for Qwen3-ASR 0.6B (8-bit, run with sherpa-onnx), a newer speech-to-text model that's reported to come close to Whisper's biggest models while running on the CPU. It's a tryout: Whisper stays the default until it's been compared on real streams.
+
+- **Downloads about 880 MB the first time** into the `models/` folder. The control panel shows how far along it is.
+- **Always on the CPU**, so your graphics card stays with your game and OBS. `voice.whisper_model` and `voice.device` don't apply to it.
+- **About 30 languages** (Whisper hears about 99), including English, Spanish, French, German, Portuguese, Italian, Dutch, Japanese, Korean, Polish, Russian, Turkish and Chinese.
+- **It doesn't say which language it heard.** With `voice.language = "auto"`, a short sentence can come out in the wrong language. If you speak one language, set it.
+- `voice.words` works the same as with Whisper.
+
+To compare, look at `twoface.log`: each line says how long it took to transcribe ("Heard (…, 1.2s to transcribe)"). If it's often more than about 2 seconds, or it gets your words wrong more than Whisper did, set `voice.engine = "whisper"` again.
+
 ## Troubleshooting
 
 | Problem | Fix |
@@ -291,6 +303,7 @@ twoface/
   viewers.py     generates the viewers (names, colours, badges, personalities)
   screen.py      screenshots from OBS or a monitor
   voice.py       mic → sentences → text with faster-whisper
+  qwen3.py       the same with Qwen3-ASR (voice.engine = "qwen3")
   server.py      the local web server for the overlay and the control panel
   static/        overlay.html, panel.html and dock.html (the chat dock inside OBS)
 ```
