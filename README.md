@@ -272,6 +272,7 @@ Start TwoFace again. The control panel shows which model is listening and where 
 | Port 8765 is already in use | Start with `--port 8790` and use that port in the URLs. |
 | My game or OBS lags while TwoFace runs | See [Keeping your game smooth](#keeping-your-game-smooth). Check the control panel says Whisper is "on the CPU". |
 | Chat gets my words wrong | Check `voice.whisper_model` is `"auto"` (or `"small"` or bigger). Add names and game words to `voice.words`. If it cuts you off mid-sentence, raise `voice.pause_seconds` to `1.0`. With an NVIDIA graphics card to spare, [let Whisper use it](#faster-and-more-accurate-speech-to-text-with-an-nvidia-graphics-card): the most accurate model then runs quickly. |
+| My words show up late, or some get skipped | Whisper is behind because the PC or graphics card is busy. It catches up by itself: it switches to a quicker, slightly less accurate way, and skips anything over 12 seconds late, so chat never answers something you said minutes ago. `twoface.log` says how late each line was ("Heard (… after you said it"). If it happens a lot, see the next row. |
 | Whisper is slow | Use `voice.whisper_model = "base"` (or `"tiny"`), or let it use an NVIDIA graphics card (see above). If you only speak English, `voice.language = "English"` with `"base.en"` is fast and fairly accurate. |
 | Chat hears the wrong language | Short sentences are hard to tell apart: set `voice.language` to the language you speak, or use a bigger `voice.whisper_model` (`small`). |
 
