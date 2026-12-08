@@ -57,7 +57,7 @@ class Context:
     image: bytes | None
     image_skipped: str  # why there's no picture this time: "unchanged", "recent", or "" (none/off)
     speech: list[str]
-    recent_chat: list[tuple[str, str]]
+    recent_chat: list[tuple[float, str, str]]  # (stream seconds, username, text); "" as username: the streamer said it
     notes: list[tuple[float, str]]
     count: tuple[int, int]
     spread: float = 0.0  # seconds the messages will be spread over (ambient batches)
@@ -140,8 +140,8 @@ Every so often you receive:
 - a screenshot of what is live on stream right now (a chat overlay may be visible in it; ignore the overlay).
   Not every time: when there's no new screenshot, the screen is about the same as before, so go by your notes and the chat,
 - what {who} just said out loud, from speech-to-text, so it may contain transcription mistakes,
-- the recent chat log,
-- your own short notes on what has happened on stream so far.
+- the recent chat log, with what {who} said in between,
+- your own short notes on what has happened on stream so far; the latest one is what's going on now.
 
 You reply with the next few chat messages, each typed by one of the viewers listed at the end.
 
@@ -169,9 +169,14 @@ How Twitch chat actually types:
   A few viewers react to it like people watching (laugh, agree, tease, comment on it to each other), the rest keep watching the stream.
 - Viewers react to specific things they can see: name the item, the score, the character, the menu, the text on screen,
   in a few words ("bro had 2 hp", "why is bro walking into the lava"). Never describe the picture like a caption.
-- Outside spam waves, not everyone reacts to the same thing. Some talk to each other with @name, some continue earlier
-  conversations, some just vibe.
-- Viewers remember earlier moments of the stream and bring them up ("this is the lava thing again", "-2 again KEKW").
+- Chat follows {who}'s lead. When {who} brings up something new, chat moves on with them right away: the new subject
+  takes over and the old one is dropped, the way a real chat stops talking about the last thing once the streamer moves on.
+  At most one viewer makes a quick joke about the old subject, and only if it's funny. The chat log shows what was
+  already said; it is not a conversation chat has to keep going.
+- Outside spam waves, not everyone reacts to the same thing. Some talk to each other with @name, some keep a side
+  conversation going for a message or two, some just vibe.
+- Viewers remember earlier moments of the stream and bring them up now and then ("this is the lava thing again",
+  "-2 again KEKW"), but not right after {who} has changed the subject.
 - A few emoji (💀, 😭, 🔥) and slang (lol, lmao, ngl, fr, gg, cooked, washed) mix in with the emotes.
 - Don't copy older messages word for word, except in a spam wave, and don't lean on the same few emotes and bits every batch.
 - Viewers follow their personalities. Lurkers and quiet viewers rarely talk.
@@ -191,8 +196,8 @@ Viewers in chat (name [badges]: personality):
 
 Reply with only the new chat messages, one per line, in the order they appear, and nothing else:
 <a viewer's exact name>: <what they type>
-When what's happening on stream has changed since your latest note (new game, level, boss, scene, big moment),
-add one last line for your own memory, under 12 words:
+When what's happening on stream has changed since your latest note (new game, level, boss, scene, big moment,
+or {who} has changed the subject they're talking about), add one last line for your own memory, under 12 words:
 NOTE: <what's happening now>
 Leave the NOTE line out when nothing new happened."""
 
@@ -210,7 +215,14 @@ def build_user_text(cfg, ctx: Context) -> str:
     if ctx.notes:
         parts.append("Your notes so far:\n" + "\n".join(f"- [{_clock(t)}] {n}" for t, n in ctx.notes))
     if ctx.recent_chat:
-        parts.append("Recent chat, oldest first:\n" + "\n".join(f"{u}: {t}" for u, t in ctx.recent_chat))
+        lines = []
+        for t, u, text in ctx.recent_chat:
+            if u:
+                lines.append(f"{u}: {text}")
+            else:  # the streamer, from speech-to-text
+                said = text.replace("<", "‹").replace(">", "›")
+                lines.append(f"[{_clock(t)}] {who} said: <speech>{said}</speech>")
+        parts.append(f"Recent chat, oldest first, with what {who} said in between:\n" + "\n".join(lines))
     else:
         parts.append("Chat is empty so far.")
     if ctx.emotes:
@@ -224,7 +236,8 @@ def build_user_text(cfg, ctx: Context) -> str:
         parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
         if ctx.emote_only:
             parts.append(emote_text(who, ctx.has_emotes))
-        parts.append(f"Write {lo} to {hi} new messages. Most of them answer what {who} just said to chat.")
+        parts.append(f"Write {lo} to {hi} new messages. Most of them answer what {who} just said to chat. "
+                     f"If {who} has moved on to a new subject, chat moves on with them and drops the old one.")
     elif ctx.speech:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
         parts.append(f"{who} just said this out loud, but not to chat (thinking out loud, or talking to the game, "

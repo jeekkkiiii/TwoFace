@@ -59,6 +59,9 @@ SCREEN_WORDS = re.compile(
     r"\b(look|looking|see|watch|check|screen|show|showing|this one|that one|over here|over there|right here)\b"
     r"|what'?s (that|this)|what is (that|this)", re.I)
 KEEP_LEFTOVERS = 3  # unshown messages from an older batch that still get shown after a newer one
+CHAT_LINES = 10  # recent chat messages Claude sees with each batch
+TALK_LINES = 6  # and at most this many of your own recent lines, mixed in where you said them
+TALK_WINDOW = 180  # seconds: your older lines are left out
 BURST = 2  # a "just watching" batch shows its first few reactions straight away, then spreads out the rest
 
 
@@ -81,7 +84,7 @@ class Director:
         # What's being streamed: what you picked last time, else streamer.category from config.toml.
         self.category = categories.load_saved(getattr(cfg.streamer, "category", ""))
 
-        self.chat_log: deque[tuple[str, str]] = deque(maxlen=30)  # what's been shown
+        self.chat_log: deque[tuple[float, str, str]] = deque(maxlen=30)  # (time, user, text) of what's been shown
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
         self.transcript: deque[tuple[float, str, str, bool]] = deque(maxlen=50)  # (time, text, "you", to chat)
         self.notes: deque[tuple[float, str]] = deque(maxlen=10)
@@ -264,6 +267,8 @@ class Director:
 
     async def _one_batch(self) -> None:
         speech, self._speech = self._speech, []
+        # What you said before this batch, so Claude sees the conversation, not only chat's side of it.
+        said_before = list(self.transcript)[:len(self.transcript) - len(speech)]
         to_chat = bool(speech) and self._to_chat
         self._to_chat = self._force = False
         # "voice": you talked to chat, they answer. "talk": you talked, but not to chat, so they just
@@ -302,7 +307,7 @@ class Director:
             image=image,
             image_skipped=skipped,
             speech=speech,
-            recent_chat=list(self.chat_log)[-10:],
+            recent_chat=self._recent(said_before),
             notes=[(t - self.started, n) for t, n in self.notes],
             count=count,
             spread=spread,
@@ -355,6 +360,16 @@ class Director:
             self._add(user, text)
         self._end()
 
+    def _recent(self, said_before: list[tuple[float, str, str, bool]]) -> list[tuple[float, str, str]]:
+        """The last few chat messages, with your own recent lines in between where you said them,
+        as (stream seconds, who, text). Your lines have "" as who: you changing the subject shows up here."""
+        chat = list(self.chat_log)[-CHAT_LINES:]
+        since = time.time() - TALK_WINDOW
+        if chat:
+            since = max(since, chat[0][0] - 5)
+        talk = [(t, "", text) for t, text, _, _ in said_before if t >= since][-TALK_LINES:]
+        return [(t - self.started, who, text) for t, who, text in sorted(chat + talk, key=lambda x: x[0])]
+
     def _begin(self, trigger: str, spread: float, count: tuple[int, int]) -> None:
         self._last_due = time.time()
         self._cur = {"bid": next(self._batch_ids), "voice": trigger == "voice", "count": count, "n": 0,
@@ -375,7 +390,9 @@ class Director:
         if c["n"] == 0:
             # Newer context goes first. A few unshown messages from the older batch still follow it,
             # so what was already written isn't thrown away; the rest is dropped as stale.
-            c["leftovers"] = [] if self._drop_leftovers else [m for _, _, m in self._pending[:KEEP_LEFTOVERS]]
+            # An answer to you doesn't keep any: older messages after it would drag chat back to what you've moved on from.
+            stale = self._drop_leftovers or c["voice"]
+            c["leftovers"] = [] if stale else [m for _, _, m in self._pending[:KEEP_LEFTOVERS]]
             self._drop_leftovers = False
             self._pending.clear()
             c["start"] = now
@@ -433,7 +450,7 @@ class Director:
         if v is None:
             return
         event = {"type": "chat", "id": next(self._msg_ids), "t": time.time(), "text": text, **v.public()}
-        self.chat_log.append((user, text))
+        self.chat_log.append((time.time(), user, text))
         self.history.append(event)
         await self.hub.broadcast(event)
 
