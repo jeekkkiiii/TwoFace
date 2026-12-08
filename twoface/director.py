@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import bisect
 import itertools
 import logging
 import random
@@ -17,9 +18,11 @@ def _words(text: str) -> set[str]:
 
 from .brain import SPEEDS, Batch, Context, DemoBrain, batch_size
 from . import categories
+from .chatstyle import (DEFAULT_EMOTES, GROUP_OF, fix_emotes, is_repeat, overused, sounds_scripted, tidy,
+                        wave_echo, wave_token)
 from .moods import OLD_TONES, emotes_only, parse_moods
 from .screen import Grabber, Shot, _fingerprint, looks_same, shrink
-from .viewers import Viewer
+from .viewers import Crowd, Viewer, kind
 
 log = logging.getLogger("twoface.director")
 
@@ -62,6 +65,9 @@ KEEP_LEFTOVERS = 3  # unshown messages from an older batch that still get shown 
 CHAT_LINES = 10  # recent chat messages Claude sees with each batch
 TALK_LINES = 6  # and at most this many of your own recent lines, mixed in where you said them
 TALK_WINDOW = 180  # seconds: your older lines are left out
+REPEAT_WINDOW = 40  # a message saying the same as one of the last this many is dropped
+TYPING = 0.035  # seconds per character: a long message takes longer to type than "W"
+MAX_TYPING = 3.5
 BURST = 2  # a "just watching" batch shows its first few reactions straight away, then spreads out the rest
 
 
@@ -70,6 +76,7 @@ class Director:
         self.cfg = cfg
         self.roster = {v.name: v for v in roster}
         self.roster_list = roster
+        self.crowd = Crowd(roster)  # who's watching, and who's typing in each batch
         self.brain = brain
         self._filler = DemoBrain(cfg, roster)  # stands in while your plan's usage limit resets
         self.grabber = grabber
@@ -300,6 +307,9 @@ class Director:
             # Sized for the normal gap, so a slowed-down idle chat is also a quieter one.
             spread, count = self._interval() * 0.9, batch_size(self.speed, False, float(self.cfg.chat.ambient_interval))
 
+        self.crowd.drift()
+        cast = self.crowd.pick(count, self.moods)
+        names = self._emote_names()
         ctx = Context(
             trigger=trigger,
             stream_seconds=time.time() - self.started,
@@ -318,6 +328,9 @@ class Director:
             emotes=self._new_emotes(),
             has_emotes=bool(self.emotes and self.emotes.names()),
             category=self.category,
+            cast=[(v.name, kind(v)) for v in cast],
+            arrived=list(self.crowd.arrived),
+            overused=overused(self._recent_texts(), names),
         )
         self._begin(trigger, spread, ctx.count)
         if getattr(self.brain, "streams", False):
@@ -370,22 +383,50 @@ class Director:
         talk = [(t, "", text) for t, text, _, _ in said_before if t >= since][-TALK_LINES:]
         return [(t - self.started, who, text) for t, who, text in sorted(chat + talk, key=lambda x: x[0])]
 
+    def _emote_names(self) -> set[str]:
+        """Emotes chat may type: the pictures this chat has, plus the well-known ones (they work as text too)."""
+        pictures = self.emotes.names() if self.emotes else set()
+        return set(pictures) | set(GROUP_OF) | set(DEFAULT_EMOTES)
+
+    def _recent_texts(self) -> list[str]:
+        return [text for _, _, text in list(self.chat_log)[-REPEAT_WINDOW:]]
+
+    def _polish(self, text: str, c: dict) -> str:
+        """A message as chat would really type it, or "" to drop it: emote names spelled right, no
+        capitals or full stops, nothing that sounds like an AI, and not a repeat of what chat just said."""
+        names = self._emote_names()
+        text = fix_emotes(text, names, loose=self.emote_only)
+        if self.emote_only:
+            # A word slipped in ("😂 lol"): only the emoji and emotes go up.
+            return emotes_only(text, self.emotes.names() if self.emotes else frozenset())
+        if sounds_scripted(text, self.glaze, self.moods):
+            log.debug("Dropped a scripted-sounding message: %s", text)
+            return ""
+        text = tidy(text, names | set(self.roster), self.moods)
+        recent = self._recent_texts() + [m["text"] for _, _, m in self._pending] + c["texts"]
+        if not text or is_repeat(text, recent):
+            return ""
+        return text
+
+    def _queue(self, due: float, bid: int, msg: dict) -> None:
+        bisect.insort(self._pending, (due, bid, msg), key=lambda p: p[0])
+        self._deliver_wake.set()
+
     def _begin(self, trigger: str, spread: float, count: tuple[int, int]) -> None:
         self._last_due = time.time()
         self._cur = {"bid": next(self._batch_ids), "voice": trigger == "voice", "count": count, "n": 0,
                      "span": max(4.0, spread or float(self.cfg.chat.ambient_interval) * 0.9),
-                     "start": 0.0, "last": 0.0, "leftovers": []}
+                     "start": 0.0, "last": 0.0, "cursor": 0.0, "leftovers": [], "texts": [],
+                     "waves": {}, "echoed": set(), "by": {}}
 
     def _add(self, user: str, text: str) -> None:
         """One message of the current batch, placed in time as soon as it's written."""
         c = self._cur
         if c is None or self.paused or user not in self.roster:
             return
-        if self.emote_only:
-            # A word slipped in ("😂 lol"): only the emoji and emotes go up.
-            text = emotes_only(text, self.emotes.names() if self.emotes else frozenset())
-            if not text:
-                return
+        text = self._polish(text, c)
+        if not text:
+            return
         now = time.time()
         if c["n"] == 0:
             # Newer context goes first. A few unshown messages from the older batch still follow it,
@@ -397,19 +438,53 @@ class Director:
             self._pending.clear()
             c["start"] = now
         i = c["n"]
+        typing = min(MAX_TYPING, TYPING * len(text))  # "W" pops up first, a full sentence a few seconds later
         if c["voice"] or i < BURST:
-            # Like people typing: the first right away, the next ones a moment apart.
-            due = now + random.uniform(0.15, 0.6) if i == 0 else max(now + 0.2, c["last"] + random.uniform(0.2, 1.2))
+            # Like people typing: the first starts right away, the next ones a moment apart.
+            start = now + random.uniform(0.15, 0.6) if i == 0 else max(now + 0.2, c["cursor"] + random.uniform(0.2, 1.0))
+            c["cursor"] = start
+            due = start + (typing * 0.5 if i == 0 else typing)
         else:
             # The rest of a "just watching" batch is spread over the gap until the next one.
             lo, hi = c["count"]
             rest = max(1.0, (lo + hi) / 2 - BURST)
             step = c["span"] / (rest + 1)
             due = max(now + 0.3, c["last"] + 0.3, c["start"] + step * (i - BURST + 1) + random.uniform(-0.3, 0.3) * step)
-        c["last"] = self._last_due = due
+        c["last"] = self._last_due = max(c["last"], due)
         c["n"] += 1
-        self._pending.append((due, c["bid"], {"user": user, "text": text}))
-        self._deliver_wake.set()
+        c["texts"].append(text)
+        c["by"][user] = c["by"].get(user, 0) + 1
+        self._queue(due, c["bid"], {"user": user, "text": text})
+        if not self.emote_only:
+            self._wave(user, text, due, c)
+
+    def _wave(self, user: str, text: str, due: float, c: dict) -> None:
+        """Spam waves: when chat writes the same emote or bit twice in a batch ("ICANT", "W"), a few more viewers
+        pile in, so Claude only writes the start of it. A lone one is now and then copied once."""
+        names = self._emote_names()
+        tok = wave_token(text, names)
+        if not tok or tok in c["echoed"]:
+            return
+        seen = c["waves"].setdefault(tok, set())
+        seen.add(user)
+        if len(seen) >= 2:
+            echoes = random.randint(1, 3)
+            c["echoed"].add(tok)
+        elif random.random() < 0.2:
+            echoes = 1
+        else:
+            return
+        have = self.emotes.names() if self.emotes and self.emotes.names() else set(GROUP_OF)
+        busy = {u for u, k in c["by"].items() if k >= 2}  # already talked plenty this batch
+        joiners = self.crowd.wavers(exclude=seen | busy)
+        random.shuffle(joiners)
+        t = due
+        for v in joiners[:echoes]:
+            t += random.uniform(0.3, 1.4)
+            seen.add(v.name)
+            c["by"][v.name] = c["by"].get(v.name, 0) + 1
+            self._queue(t, c["bid"], {"user": v.name, "text": wave_echo(tok, have)})
+            self._last_due = max(self._last_due, t)
 
     def _cancel(self) -> None:
         """Drops the current batch's messages that haven't been shown yet."""
@@ -424,8 +499,7 @@ class Director:
         t = max(c["last"], time.time())
         for msg in c["leftovers"]:
             t += random.uniform(1.5, 4.0)
-            self._pending.append((t, c["bid"], msg))
-        self._deliver_wake.set()
+            self._queue(t, c["bid"], msg)
 
     async def _deliver_loop(self) -> None:
         while True:

@@ -15,6 +15,7 @@ import anthropic
 from .moods import (EMOTE_ANSWERS, EMOTE_GREETINGS, EMOTE_LINES, FLATTERY, GLAZE_ANSWERS, GLAZE_LINES, MOODS,
                     emote_text, glaze_text, mood_text)
 from . import categories
+from .chatstyle import DEFAULT_EMOTES, emote_guide
 from .viewers import Viewer
 
 log = logging.getLogger("twoface.brain")
@@ -68,6 +69,9 @@ class Context:
     emotes: list[str] = field(default_factory=list)  # emote pictures added since the system prompt was written
     has_emotes: bool = False  # this chat has emote pictures (emote only may use them)
     category: str = ""  # what's being streamed (a game or Just Chatting), picked in the control panel
+    cast: list[tuple[str, str]] = field(default_factory=list)  # (name, kind) of the viewers typing this batch
+    arrived: list[str] = field(default_factory=list)  # viewers who just joined chat
+    overused: list[str] = field(default_factory=list)  # emotes and phrases chat has leaned on lately
 
 
 @dataclass
@@ -125,10 +129,13 @@ def build_system_prompt(cfg, roster: list[Viewer], emotes: list[str] | tuple = (
         badges = f" [{', '.join(v.badges)}]" if v.badges else ""
         lines.append(f"- {v.name}{badges}: {v.personality}")
     viewers = "\n".join(lines)
-    pictures = ""
     if emotes:
-        pictures = ("\n- These emotes show up as pictures in this chat, so viewers use them most. Spell them exactly, "
-                    "capitals included, as their own word:\n  " + " ".join(emotes))
+        emote_part = ("- Emotes are a big part of chat. These show up as pictures in this chat, so viewers use them most. "
+                      "Spell them exactly, capitals included, as their own word. Pick the one that fits the moment, "
+                      "and use many different ones, not the same few:\n" + emote_guide(list(emotes)))
+    else:
+        emote_part = ("- Twitch emotes, typed as plain words, are a big part of chat. Pick the one that fits the "
+                      "moment, and use many different ones, not the same few:\n" + emote_guide(DEFAULT_EMOTES))
     return f"""You are the live chat of {who}'s livestream. You write what the viewers type in chat, in real time.
 
 About the stream: {cfg.streamer.description or "a small, friendly stream."}
@@ -146,16 +153,17 @@ Every so often you receive:
 You reply with the next few chat messages, each typed by one of the viewers listed at the end.
 
 How Twitch chat actually types:
-- Most messages are 1 to 5 words. Many are a single word, emote or symbol: "KEKW", "?", "????", "W", "L", "true", "real",
+- Most messages are 1 to 5 words. Many are a single word, emote or symbol: "Sadge", "?", "????", "W", "L", "true", "real",
   "bro", "nah", "LMAO", "-2". A full sentence is rare.
 - lowercase, no full stops, no exclamation marks on normal messages, typos left in. CAPS only for yelling ("NO WAY", "WAIT", "LEFT").
 - Chat talks about {who} more than to them, like people watching together: "bro is lost", "this is going great" (sarcastic),
   "chat is it over". Call them by name, "bro" or "streamer"; don't guess pronouns.
-- Twitch emotes, typed as plain words, are a big part of chat: KEKW, OMEGALUL, LUL, Pog, PogU, POGGERS, monkaS, Sadge,
-  PepeHands, Copium, Clueless, Aware, ICANT, EZ, Kappa, 5Head, catJAM, NOTED, Stare, D:, BatChest, WAYTOODANK. Use them
-  where a real viewer would, often alone or at the end of a message ("bro is actually doing it Pog", "-2 KEKW").{pictures}
-- Big moments start spam waves: several viewers post the same thing or nearly the same ("KEKW", "KEKW KEKW", "OMEGALUL";
-  "W", "WWWW"; "?", "??", "???"). Copying a good message someone else just posted is normal.
+{emote_part}
+  Use them where a real viewer would, often alone or at the end of a message ("bro is actually doing it Pog",
+  "-2 OMEGALUL", "he doesnt know Clueless", "monkaS", "its over Sadge").
+- Big moments start spam waves: several viewers post the same thing or nearly the same ("ICANT", "ICANT ICANT";
+  "W", "WWWW"; "?", "??", "???"; "monkaS", "monkaW"). Write the wave's first two or three messages: more viewers
+  join in on their own. Copying a good message someone else just posted is normal.
 - Chat bits come and go: "-2" / "+2", "chat is this real", "first time?", "classic", "every time", "called it",
   "it's over", "we're so back", "bro doesn't know". Use them now and then, not in every batch.
 - Chat is not polite and never sounds scripted. Never: "Wow, what an amazing play!", "You've got this, keep going!",
@@ -176,10 +184,14 @@ How Twitch chat actually types:
 - Outside spam waves, not everyone reacts to the same thing. Some talk to each other with @name, some keep a side
   conversation going for a message or two, some just vibe.
 - Viewers remember earlier moments of the stream and bring them up now and then ("this is the lava thing again",
-  "-2 again KEKW"), but not right after {who} has changed the subject.
+  "-2 again LULW"), but not right after {who} has changed the subject.
 - A few emoji (💀, 😭, 🔥) and slang (lol, lmao, ngl, fr, gg, cooked, washed) mix in with the emotes.
 - Don't copy older messages word for word, except in a spam wave, and don't lean on the same few emotes and bits every batch.
-- Viewers follow their personalities. Lurkers and quiet viewers rarely talk.
+- Viewers follow their personalities. Each batch says which viewers are typing right now: only they write, each
+  in their own way, and not all of them have to.
+- Glazing is off unless a batch says it's on: viewers don't flatter {who}. No compliments about their skill, looks,
+  voice or personality, no "you're so good", "best streamer", "goated" or "legend", no thanking them for streaming.
+  A good play gets a quick "nice" or "W" at most; mistakes get teased or ignored. This beats any mood.
 - On a starting soon, be right back or ending screen, chat behaves accordingly: waiting, greeting, saying goodbye.
 - When nothing much is happening, chat makes small talk with {who} and each other.
 
@@ -194,12 +206,48 @@ Stay in character:
 Viewers in chat (name [badges]: personality):
 {viewers}
 
+Two examples from a different stream, to show the feel (never reuse these lines or names):
+1) The streamer says to chat: "chat should i fight the boss now or level up first"
+ExampleOne: fight
+ExampleTwo: level up its not that deep
+ExampleThree: FIGHT
+ExampleFour: bros gonna die either way Clueless
+ExampleFive: do it coward
+2) Just watching: the streamer walks off a cliff and dies.
+ExampleOne: ?
+ExampleTwo: ????
+ExampleSix: bro
+ExampleFour: Deadge
+ExampleSeven: -2 OMEGALUL
+
 Reply with only the new chat messages, one per line, in the order they appear, and nothing else:
 <a viewer's exact name>: <what they type>
 When what's happening on stream has changed since your latest note (new game, level, boss, scene, big moment,
 or {who} has changed the subject they're talking about), add one last line for your own memory, under 12 words:
 NOTE: <what's happening now>
 Leave the NOTE line out when nothing new happened."""
+
+
+NOTES_SENT = 6  # your latest notes; older ones are about earlier parts of the stream
+
+
+def _batch_rules(ctx: Context, who: str) -> list[str]:
+    """Mood, glazing, emote only, who's typing and what to give a rest: the parts that change from batch to batch.
+    Glazing off is the usual, explained once in the system prompt, so it's only mentioned here when it's on."""
+    out = []
+    if ctx.moods:
+        out.append(mood_text(ctx.moods))
+    if ctx.glaze:
+        out.append(glaze_text(True, who, bool(ctx.moods)))
+    if ctx.emote_only:
+        out.append(emote_text(who, ctx.has_emotes))
+    if ctx.cast:
+        out.append("Typing in this batch: " + ", ".join(f"{n} ({k})" for n, k in ctx.cast) + ".")
+    if ctx.arrived:
+        out.append("Just joined chat: " + ", ".join(ctx.arrived) + " (may say hi, or ask what they missed).")
+    if ctx.overused:
+        out.append("Chat has used these a lot lately, so give them a rest: " + ", ".join(ctx.overused) + ".")
+    return out
 
 
 def build_user_text(cfg, ctx: Context) -> str:
@@ -213,7 +261,7 @@ def build_user_text(cfg, ctx: Context) -> str:
             "recent": "(No new screenshot: the screen is about the same as a few seconds ago.)",
         }.get(ctx.image_skipped, "(No view of the screen right now.)"))
     if ctx.notes:
-        parts.append("Your notes so far:\n" + "\n".join(f"- [{_clock(t)}] {n}" for t, n in ctx.notes))
+        parts.append("Your notes so far:\n" + "\n".join(f"- [{_clock(t)}] {n}" for t, n in ctx.notes[-NOTES_SENT:]))
     if ctx.recent_chat:
         lines = []
         for t, u, text in ctx.recent_chat:
@@ -231,22 +279,14 @@ def build_user_text(cfg, ctx: Context) -> str:
     if ctx.speech and ctx.to_chat:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
         parts.append(f"{who} is talking to chat:\n<speech>{said}</speech>")
-        if ctx.moods:
-            parts.append(mood_text(ctx.moods))
-        parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
-        if ctx.emote_only:
-            parts.append(emote_text(who, ctx.has_emotes))
+        parts += _batch_rules(ctx, who)
         parts.append(f"Write {lo} to {hi} new messages. Most of them answer what {who} just said to chat. "
                      f"If {who} has moved on to a new subject, chat moves on with them and drops the old one.")
     elif ctx.speech:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
         parts.append(f"{who} just said this out loud, but not to chat (thinking out loud, or talking to the game, "
                      f"friends or themselves):\n<speech>{said}</speech>")
-        if ctx.moods:
-            parts.append(mood_text(ctx.moods))
-        parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
-        if ctx.emote_only:
-            parts.append(emote_text(who, ctx.has_emotes))
+        parts += _batch_rules(ctx, who)
         ask = (f"Write {lo} to {hi} new messages. Chat is watching, like viewers of a video: nobody answers {who} "
                f"or replies as if spoken to. Some react to what {who} said, the rest to what's on screen.")
         if ctx.spread >= 5:
@@ -254,11 +294,7 @@ def build_user_text(cfg, ctx: Context) -> str:
         parts.append(ask)
     else:
         parts.append(f"{who} hasn't said anything new.")
-        if ctx.moods:
-            parts.append(mood_text(ctx.moods))
-        parts.append(glaze_text(ctx.glaze, who, bool(ctx.moods)))
-        if ctx.emote_only:
-            parts.append(emote_text(who, ctx.has_emotes))
+        parts += _batch_rules(ctx, who)
         ask = f"Write {lo} to {hi} new messages."
         if ctx.spread >= 20:
             ask += (f" They'll appear one by one over the next {int(ctx.spread)} seconds,"
@@ -531,7 +567,9 @@ class DemoBrain:
                 pool = self.HEARD + self.AMBIENT[:8]
         elif not ctx.recent_chat:
             pool = self.GREET
-        speakers = random.sample(self.roster, k=min(n, len(self.roster)))
+        names = {name for name, _ in ctx.cast}
+        cast = [v for v in self.roster if v.name in names] or self.roster
+        speakers = random.sample(cast, k=min(n, len(cast)))
         self.usage.calls += 1
         if ctx.emote_only:
             pool = EMOTE_ANSWERS if pool is self.ANSWER else EMOTE_GREETINGS if pool is self.GREET else EMOTE_LINES

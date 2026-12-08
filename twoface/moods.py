@@ -169,7 +169,8 @@ def emote_text(who: str, pictures: bool = False) -> str:
         return ("Emote only is on, like Twitch's emote-only chat: every message is only emotes from this chat's "
                 "emote list (exact spelling) and emoji, nothing else. No other words, names, @mentions or "
                 "punctuation. One to six per message, and repeats are welcome, like real chat spam "
-                "(\"KEKW KEKW\", \"Pog Pog Pog\", \"monkaS\"). Pick ones that fit what just happened. "
+                "(\"Pog Pog Pog\", \"monkaS\", \"Sadge Sadge\", \"ICANT\"). Pick ones that fit what just happened, "
+                "from the whole list (funny, hype, tense, sad...), and use many different ones. "
                 f"To answer {who}: 👍 ✅ for yes, 👎 ❌ for no, ⬅️ ➡️ for directions, 1️⃣ 2️⃣ 3️⃣ to pick an option. "
                 "Chat's mood and glazing only change which emotes viewers pick.")
     return ("Emote only is on, like Twitch's emote-only chat: every message is only emoji, nothing else. "

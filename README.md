@@ -178,6 +178,7 @@ TwoFace asks Claude for a batch of messages about every 45 seconds while you're 
 - **Short replies.** Claude answers in plain `name: message` lines instead of JSON (about half the tokens), and only updates its memory notes when something new happens.
 - **Slower on still screens.** On a BRB or starting-soon screen with nobody talking, chat slows to half speed, like real chat does.
 - **Chat's instructions are cached.** Claude Code reuses them between requests, so each request mostly costs the screenshot, the recent chat and the reply.
+- **The app does the fiddly parts, not Claude.** TwoFace picks which viewers are typing in each batch (lurkers rarely, spammers often, with people coming and going), fills out spam waves itself once chat starts one, and tidies every message: emote names spelled right, no capitals or full stops, no lines that sound like an AI, no repeats of what chat just said. Claude writes less, and even `"haiku"` reads like real chat.
 
 ### Will it cost me extra?
 

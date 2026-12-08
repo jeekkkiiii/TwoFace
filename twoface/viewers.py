@@ -20,11 +20,11 @@ NOUNS = [
 
 # Described by how each viewer types in chat, not as movie characters: that keeps messages short and real.
 PERSONALITIES = [
-    "spammer: mostly emotes and one-word reactions (KEKW, Pog, W, ????), joins every spam wave",
+    "spammer: mostly emotes and one-word reactions (an emote, W, ????), joins every spam wave",
     "backseater: short commands about what the streamer should do ('use the shield', 'go left', 'why didnt you heal')",
     "regular: here every stream, inside jokes, brings up earlier moments, dry humour",
     "deadpan: one-line sarcastic takes ('this is going great', 'masterclass', 'speedrun to death'), never uses '!'",
-    "lurker: almost never talks; when they do it's 'KEKW' or 'lol'",
+    "lurker: almost never talks; when they do it's a single emote or 'lol'",
     "newcomer: asks things like 'what game is this' or 'how long have they been live', gets 'first time?' back",
     "lore nerd: drops one-line facts about the game, 'actually' energy, gets called a nerd",
     "playful hater: 'L', 'washed', '-2', 'unfollowed', roasts every mistake, never actually leaves",
@@ -132,3 +132,72 @@ def build_roster(count: int, seed: int, regulars: list[dict]) -> list[Viewer]:
         if rng.random() < 0.35:
             v.badges.append("sub")
     return roster
+
+
+# How often each kind of viewer talks: lurkers hardly ever, spammers and regulars all the time.
+TALKATIVE = {
+    "spammer": 3.0, "copycat": 2.5, "regular": 2.5, "chatter": 2.5, "deadpan": 2.0, "backseater": 2.0,
+    "playful hater": 2.0, "chaos gremlin": 1.6, "doomer": 1.5, "predictor": 1.5, "question spammer": 1.5,
+    "lore nerd": 1.2, "gambler": 1.2, "clipper": 1.0, "hype goblin": 1.0, "night owl": 1.0, "newcomer": 1.0,
+    "moderator": 0.7, "lurker": 0.25,
+}
+# The kinds who pile into spam waves.
+WAVERS = {"spammer", "copycat", "hype goblin", "regular", "chaos gremlin", "clipper", "playful hater", "chatter"}
+
+
+def kind(v: Viewer) -> str:
+    """The viewer's type, like "backseater", from their personality."""
+    return v.personality.split(":", 1)[0].strip()[:40]
+
+
+class Crowd:
+    """Who's watching right now and who's typing in each batch. Picked in code, not by Claude: a light model
+    left to choose keeps using the same few names, and lurkers end up talking as much as anyone.
+    Viewers drift in and out over the stream, and someone who just arrived may say hi."""
+
+    def __init__(self, roster: list[Viewer], seed: int | None = None):
+        self.roster = roster
+        self.rng = random.Random(seed)
+        start = max(1, int(len(roster) * 0.6))
+        self.here: set[str] = {v.name for v in self.rng.sample(roster, k=min(start, len(roster)))}
+        self.arrived: list[str] = []  # joined since the last batch
+
+    def drift(self) -> None:
+        """Between batches: now and then someone leaves, and someone new comes in."""
+        self.arrived = []
+        if len(self.roster) < 4:
+            self.here = {v.name for v in self.roster}
+            return
+        for v in self.roster:
+            if v.name in self.here:
+                if self.rng.random() < 0.015 and len(self.here) > len(self.roster) // 3:
+                    self.here.discard(v.name)
+            elif self.rng.random() < 0.03:
+                self.here.add(v.name)
+                self.arrived.append(v.name)
+
+    def weight(self, v: Viewer, moods: list[str]) -> float:
+        w = TALKATIVE.get(kind(v), 1.2)
+        if kind(v) == "hype goblin" and "hype" in moods:
+            w = 3.0
+        if v.name in self.arrived:
+            w += 1.5  # just got here: likely to say hi
+        return w
+
+    def pick(self, count: tuple[int, int], moods: list[str] = ()) -> list[Viewer]:
+        """The viewers typing in the next batch: a few more than the messages asked for, so it doesn't
+        read like a roll call, weighted by how talkative each kind is."""
+        here = [v for v in self.roster if v.name in self.here] or list(self.roster)
+        want = min(len(here), max(2, count[1] + 2))
+        chosen: list[Viewer] = []
+        pool = here[:]
+        while pool and len(chosen) < want:
+            weights = [self.weight(v, list(moods)) for v in pool]
+            v = self.rng.choices(pool, weights=weights, k=1)[0]
+            chosen.append(v)
+            pool.remove(v)
+        return chosen
+
+    def wavers(self, exclude: set[str]) -> list[Viewer]:
+        """Viewers who'd join a spam wave right now."""
+        return [v for v in self.roster if v.name in self.here and kind(v) in WAVERS and v.name not in exclude]
