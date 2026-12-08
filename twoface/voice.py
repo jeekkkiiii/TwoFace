@@ -33,6 +33,10 @@ HALLUCINATIONS = {
 CREDITS = re.compile(r"amara\.org|субтитры (сделал|создавал)|редактор субтитров|untertitel(ung)? im auftrag|"
                      r"sous-titrage|字幕由|字幕志愿者", re.I)
 SURE = 0.7  # Whisper this sure (0..1) of a sentence's language: trust it. Less: keep the last language
+# Whisper behind (a busy CPU or graphics card): a sentence waiting LATE seconds is transcribed the quick way,
+# and one waiting TOO_LATE seconds is skipped, so a slow patch never builds up minutes of delay.
+LATE = 3.0
+TOO_LATE = 12.0
 
 
 def list_mics() -> str:
@@ -171,14 +175,22 @@ def load_whisper(cfg, report: Callable[[str], None]):
             return _model
 
 
-def transcribe(model, audio, language: str | None, recent: str = "", hints: str = "") -> tuple[str, str]:
+def transcribe(model, audio, language: str | None, recent: str = "", hints: str = "",
+               fast: bool = False) -> tuple[str, str]:
     """Text of what's said in `audio` ("" for nothing, noise or music), and the language Whisper is sure it's in
     ("" when unsure). Parts with no talking are skipped first.
     With language None, Whisper works out the language of each sentence. A short sentence is hard to tell:
     when it isn't sure, it's taken as `recent`, the last language it was sure of.
-    `hints`: names and words to expect, so they're spelled right."""
+    `hints`: names and words to expect, so they're spelled right.
+    `fast`: Whisper is behind, so transcribe once, the quick way: a little less accurate, several times quicker."""
     # beam_size 5 weighs several guesses at each word instead of taking the first: fewer mistakes.
-    opts = dict(beam_size=5, vad_filter=True, condition_on_previous_text=False, hotwords=hints or None)
+    opts = dict(beam_size=1 if fast else 5, vad_filter=True, condition_on_previous_text=False,
+                hotwords=hints or None)
+    if fast:
+        # No second tries when a sentence comes out garbled (noise, game sound): those can take many seconds.
+        opts["temperature"] = 0.0
+        if language is None and recent:
+            language = recent  # no time to work out the language: it's most likely the last one
     segments, info = model.transcribe(audio, language=language, **opts)
     sure = ""
     if language is None:
@@ -300,6 +312,7 @@ class WhisperListener:
         self.level = 0.0  # 0..1 mic level for the control panel meter
         self.speaking = False
         self._frames: queue.Queue = queue.Queue()
+        self._sentences: queue.Queue = queue.Queue()  # (when it ended, its audio) for each sentence to transcribe
         self._stop = threading.Event()
         self._lang = language_code(cfg)
         self._recent = ""  # the last language Whisper was sure you spoke
@@ -353,6 +366,8 @@ class WhisperListener:
         self.status = f"listening on {mic_name} ({model_info})" if model_info else f"listening on {mic_name}"
         log.info(self.status)
 
+        # Whisper gets its own thread, so listening never stops while it works.
+        threading.Thread(target=self._transcribe_loop, args=(model,), name="whisper-text", daemon=True).start()
         seg = Segmenter(float(self.cfg.voice.sensitivity), float(self.cfg.voice.pause_seconds))
         while not self._stop.is_set():
             try:
@@ -362,19 +377,35 @@ class WhisperListener:
             audio = seg.feed(frame)
             self.level, self.speaking = seg.level, seg.speaking
             if audio is not None:
-                self._transcribe(model, audio)
+                self._sentences.put((time.time(), audio))
 
         stream.stop()
         stream.close()
 
-    def _transcribe(self, model, audio) -> None:
+    def _transcribe_loop(self, model) -> None:
+        """Transcribes finished sentences in order. When Whisper falls behind, it catches up the quick way and
+        skips sentences too old for chat to answer."""
+        while not self._stop.is_set():
+            try:
+                ended, audio = self._sentences.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            late = time.time() - ended
+            if late > TOO_LATE:
+                log.warning("Skipped a sentence: Whisper is %.0fs behind (the PC or graphics card is busy).", late)
+                continue
+            self._transcribe(model, audio, ended, fast=late > LATE or not self._sentences.empty())
+
+    def _transcribe(self, model, audio, ended: float, fast: bool = False) -> None:
         t0 = time.time()
         try:
-            text, sure = transcribe(model, audio, self._lang, self._recent, hint_words(self.cfg))
+            text, sure = transcribe(model, audio, self._lang, self._recent, hint_words(self.cfg), fast)
         except Exception as e:
             log.warning("Transcription failed: %s", e)
             return
         self._recent = sure or self._recent
         if text:
-            log.info("Heard (%.1fs): %s", time.time() - t0, text)
+            now = time.time()
+            log.info("Heard (%.1fs after you said it, %.1fs to transcribe%s): %s",
+                     now - ended, now - t0, ", quick way" if fast else "", text)
             asyncio.run_coroutine_threadsafe(self.on_text(text), self.loop)
