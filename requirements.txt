@@ -11,3 +11,5 @@ mss>=9.0
 numpy>=1.26
 sounddevice>=0.4.6
 faster-whisper>=1.1
+# Qwen3-ASR, the voice.engine = "qwen3" tryout
+sherpa-onnx>=2.0

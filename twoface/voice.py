@@ -1,4 +1,4 @@
-"""Listens to the microphone and turns what you say into text with local Whisper."""
+"""Listens to the microphone and turns what you say into text with local Whisper (or Qwen3-ASR, see qwen3.py)."""
 
 from __future__ import annotations
 
@@ -302,7 +302,8 @@ class Segmenter:
         return audio
 
 class WhisperListener:
-    """Runs on its own threads; hands finished sentences to `on_text` on the asyncio loop."""
+    """Runs on its own threads; hands finished sentences to `on_text` on the asyncio loop.
+    voice.engine "qwen3" uses Qwen3-ASR instead of Whisper for the text; everything else is the same."""
 
     def __init__(self, cfg, loop: asyncio.AbstractEventLoop, on_text: Callable[[str], Awaitable[None]]):
         self.cfg = cfg
@@ -316,6 +317,8 @@ class WhisperListener:
         self._stop = threading.Event()
         self._lang = language_code(cfg)
         self._recent = ""  # the last language Whisper was sure you spoke
+        self.qwen = str(cfg.voice.engine).strip().lower() == "qwen3"
+        self.name = "Qwen3-ASR" if self.qwen else "Whisper"
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="whisper", daemon=True).start()
@@ -327,16 +330,28 @@ class WhisperListener:
         try:
             import numpy  # noqa: F401  (checked here so a missing install shows in the panel)
             import sounddevice as sd
-            import faster_whisper  # noqa: F401
+
+            if self.qwen:
+                import sherpa_onnx  # noqa: F401
+            else:
+                import faster_whisper  # noqa: F401
         except (ImportError, OSError) as e:
             self.status = f"voice isn't set up ({e}). Run: pip install -r requirements.txt"
             log.error(self.status)
             return
 
+        report = lambda msg: setattr(self, "status", msg)  # noqa: E731
         try:
-            model = load_whisper(self.cfg, lambda msg: setattr(self, "status", msg))
+            if self.qwen:
+                from . import qwen3
+
+                model = qwen3.load(self.cfg, report)
+                info = qwen3.model_info
+            else:
+                model = load_whisper(self.cfg, report)
+                info = model_info
         except Exception as e:
-            self.status = f"couldn't load Whisper: {e}"
+            self.status = f"couldn't load {self.name}: {e}"
             log.error(self.status)
             return
 
@@ -363,10 +378,10 @@ class WhisperListener:
             mic_name = sd.query_devices(dev if dev is not None else sd.default.device[0])["name"]
         except Exception:
             mic_name = "default microphone"
-        self.status = f"listening on {mic_name} ({model_info})" if model_info else f"listening on {mic_name}"
+        self.status = f"listening on {mic_name} ({info})" if info else f"listening on {mic_name}"
         log.info(self.status)
 
-        # Whisper gets its own thread, so listening never stops while it works.
+        # Speech-to-text gets its own thread, so listening never stops while it works.
         threading.Thread(target=self._transcribe_loop, args=(model,), name="whisper-text", daemon=True).start()
         seg = Segmenter(float(self.cfg.voice.sensitivity), float(self.cfg.voice.pause_seconds))
         while not self._stop.is_set():
@@ -392,14 +407,21 @@ class WhisperListener:
                 continue
             late = time.time() - ended
             if late > TOO_LATE:
-                log.warning("Skipped a sentence: Whisper is %.0fs behind (the PC or graphics card is busy).", late)
+                log.warning("Skipped a sentence: %s is %.0fs behind (the PC or graphics card is busy).",
+                            self.name, late)
                 continue
             self._transcribe(model, audio, ended, fast=late > LATE or not self._sentences.empty())
 
     def _transcribe(self, model, audio, ended: float, fast: bool = False) -> None:
         t0 = time.time()
         try:
-            text, sure = transcribe(model, audio, self._lang, self._recent, hint_words(self.cfg), fast)
+            if self.qwen:
+                from . import qwen3
+
+                # Qwen3-ASR has no quicker way when it's behind, and doesn't say which language it heard.
+                text, sure = qwen3.transcribe(model, audio, qwen3.language_name(self.cfg), hint_words(self.cfg)), ""
+            else:
+                text, sure = transcribe(model, audio, self._lang, self._recent, hint_words(self.cfg), fast)
         except Exception as e:
             log.warning("Transcription failed: %s", e)
             return
@@ -407,5 +429,5 @@ class WhisperListener:
         if text:
             now = time.time()
             log.info("Heard (%.1fs after you said it, %.1fs to transcribe%s): %s",
-                     now - ended, now - t0, ", quick way" if fast else "", text)
+                     now - ended, now - t0, ", quick way" if fast and not self.qwen else "", text)
             asyncio.run_coroutine_threadsafe(self.on_text(text), self.loop)

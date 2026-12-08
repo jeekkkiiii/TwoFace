@@ -129,6 +129,8 @@ password = ""
 [voice]
 # How chat hears you:
 #   "whisper" local speech-to-text on your PC (private, free; downloads its model on first run)
+#   "qwen3"   a tryout: local Qwen3-ASR 0.6B on the CPU instead of Whisper (about 880 MB on first run,
+#             about 30 languages; whisper_model and device below don't apply to it). See README.
 #   "browser" open the control panel in Chrome or Edge and click "Start browser mic"
 #   "off"     chat doesn't listen (you can still type lines in the control panel)
 engine = "whisper"
