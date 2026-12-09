@@ -12,6 +12,9 @@ language = "auto"
 # What you're streaming, like "Overwatch 2", "Valorant" or "Just Chatting". Chat talks like that game's
 # community. Easier: pick it in the control panel (it's remembered). This is only used until you do.
 category = ""
+# Where your webcam is in the picture, so chat knows the person in that corner is you:
+# "top-left", "top-right", "bottom-left" or "bottom-right". "" = no webcam on screen.
+camera = "top-left"
 
 [claude]
 # How TwoFace reaches Claude:

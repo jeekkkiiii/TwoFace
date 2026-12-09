@@ -129,6 +129,7 @@ Everything is in `config.toml`, with comments. The most useful settings:
 | `streamer.name` | What chat calls you. |
 | `streamer.category` | What you're streaming, like `"Overwatch 2"` or `"Just Chatting"`, so chat talks like that community. Easier to pick in the control panel, which remembers it. |
 | `streamer.description` | A sentence or two about your stream, so chat sounds like they know you. |
+| `streamer.camera` | Where your webcam is on screen: `"top-left"` (default), `"top-right"`, `"bottom-left"` or `"bottom-right"`, so chat knows the person in that corner is you. `""` if there's no webcam. |
 | `chat.mood` | Chat's mood: `cheerful`, `hype`, `wholesome`, `empathetic`, `chill`, `troll`, `prank`, `stupid`, `roast` or `brainrot`. Pick several for a mix, or leave it empty for normal chat. Change it live in the control panel. |
 | `chat.glaze` | `true`: chat showers you with praise. `false` (default): no flattery, just reactions. Also a button in the control panel. |
 | `chat.emote_only` | `true`: like Twitch's emote-only chat, viewers only type emotes and emoji (KEKW 😂 🔥). `false` (default): normal messages. Also a button in the control panel. |

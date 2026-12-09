@@ -122,6 +122,19 @@ def chat_language(cfg, who: str) -> str:
     return lang
 
 
+CAMERA_SPOTS = {"top-left": "top left", "top-right": "top right", "bottom-left": "bottom left", "bottom-right": "bottom right"}
+
+
+def camera_text(cfg, who: str) -> str:
+    """Where the streamer's webcam is in the screenshot, so chat knows which person on screen is them."""
+    spot = str(getattr(cfg.streamer, "camera", "") or "").strip().lower().replace(" ", "-").replace("_", "-")
+    spot = CAMERA_SPOTS.get(spot)
+    if not spot:
+        return ""
+    return (f"\n  {who[:1].upper() + who[1:]}'s webcam is always in the {spot} corner of the screenshot: the person there is {who}."
+            f" Anyone else on screen (game characters, people in videos) is not {who}.")
+
+
 def build_system_prompt(cfg, roster: list[Viewer], emotes: list[str] | tuple = ()) -> str:
     who = cfg.streamer.name.strip() or "the streamer"
     lines = []
@@ -144,7 +157,7 @@ Chat language: {chat_language(cfg, who)}
 Tone: {TONE} When chat has a mood, the mood decides the tone instead.
 
 Every so often you receive:
-- a screenshot of what is live on stream right now (a chat overlay may be visible in it; ignore the overlay).
+- a screenshot of what is live on stream right now (a chat overlay may be visible in it; ignore the overlay).{camera_text(cfg, who)}
   Not every time: when there's no new screenshot, the screen is about the same as before, so go by your notes and the chat,
 - what {who} just said out loud, from speech-to-text, so it may contain transcription mistakes,
 - the recent chat log, with what {who} said in between,
