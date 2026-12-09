@@ -73,7 +73,7 @@ def update(cfg, force: bool = False) -> bool:
     if os.environ.get(JUST_UPDATED):
         return False
     if (ROOT / ".git").exists():
-        log.debug("This folder is a git checkout: update it with `git pull`.")
+        log.info("Not updating by itself: this TwoFace folder was set up with git. Update it with `git pull`.")
         return False
     _swap_pending_batch()
     auto = bool(cfg.updates.auto)

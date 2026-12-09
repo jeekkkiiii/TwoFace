@@ -60,11 +60,17 @@ def lower_priority() -> None:
     try:
         if sys.platform == "win32":
             import ctypes
+            from ctypes import wintypes
 
             BELOW_NORMAL_PRIORITY_CLASS = 0x4000
-            kernel32 = ctypes.windll.kernel32
+            # The types must be declared: by default ctypes passes this process's handle as a 32-bit number,
+            # which 64-bit Windows rejects. use_last_error so a failure says why (not just "0").
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            kernel32.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+            kernel32.SetPriorityClass.restype = wintypes.BOOL
             if not kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS):
-                raise OSError(ctypes.get_last_error())
+                raise ctypes.WinError(ctypes.get_last_error())
         else:
             import os
 
