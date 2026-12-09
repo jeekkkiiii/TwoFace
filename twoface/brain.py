@@ -330,19 +330,32 @@ def allowed(msg: str) -> bool:
     return not (LINK.search(msg) or BLOCKED.search(msg))
 
 
+LIST_MARK = re.compile(r"^(?:[-*•]\s+|\d{1,2}[.)]\s+)")  # "- ", "1. ", "2) " in front of a line
+TAG = re.compile(r"\s*[(\[][^)\]]*[)\]]\s*$")  # "(backseater)", "[mod]" after a name
+
+
+def _viewer(user: str, names: set[str], lowered: dict[str, str]) -> str:
+    """The viewer a reply line is from, or "". Light models dress names up: "**name**", "@name", "<name>",
+    and "name (lurker)" or "name [mod]" copied from how viewers are listed to them."""
+    for candidate in (user, TAG.sub("", user)):
+        candidate = candidate.strip().strip("*@<>").strip()
+        found = candidate if candidate in names else lowered.get(candidate.lower(), "")
+        if found:
+            return found
+    return ""
+
+
 def parse_line(line: str, names: set[str], lowered: dict[str, str], limit: int) -> tuple[str, str] | None:
     """One reply line: (viewer name, message), ("NOTE", note), or None for anything else
     (code fences, a stray intro line, made-up names)."""
-    line = line.strip().strip("`").strip()
-    if line.startswith(("- ", "* ")):
-        line = line[2:]
+    line = LIST_MARK.sub("", line.strip().strip("`").strip())
     user, sep, msg = line.partition(":")
     if not sep:
         return None
     user = user.strip().strip("*@").strip()
     if user.upper() == "NOTE":
         return "NOTE", _clean(msg, 200)
-    user = user if user in names else lowered.get(user.lower(), "")
+    user = _viewer(user, names, lowered)
     msg = _clean(msg.strip().lstrip("*").strip(), limit)
     if msg and not allowed(msg):
         log.info("Dropped a chat message that wasn't safe to show.")
@@ -510,10 +523,12 @@ class ClaudeBrain:
             self.status = "A batch was cut off; skipping it."
             return None
 
-        batch = feed.batch("".join(b.text for b in resp.content if b.type == "text"))
+        reply = "".join(b.text for b in resp.content if b.type == "text")
+        batch = feed.batch(reply)
         if batch is None:
             self.usage.errors += 1
             self.status = "Couldn't read Claude's reply; skipping one batch."
+            log.warning("Couldn't read Claude's reply (no 'name: message' lines): %r", (feed.text or reply)[:500])
             return None
         self.status = f"live ({resp.model}, first message in {self.usage.first_latency:.1f}s)"
         return batch

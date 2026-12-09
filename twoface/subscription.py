@@ -374,6 +374,8 @@ class SubscriptionBrain:
         if batch is None:
             self.usage.errors += 1
             self.status = "Couldn't read Claude's reply; skipping one batch."
+            log.warning("Couldn't read Claude's reply (no 'name: message' lines): %r",
+                        (feed.text or str(result.get("result") or ""))[:500])
             return None
         # This answer was already paid for by your plan, so show it even if the guard just stopped.
         self.status = (self._stopped_status() if self.stop_reason else

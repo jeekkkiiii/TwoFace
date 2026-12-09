@@ -44,8 +44,27 @@ def _get(url: str, timeout: float, accept: str = "") -> bytes:
 
 def installed() -> str:
     """The version running, for the control panel: a short commit id, or "" when it's not known
-    (a git checkout, or a ZIP that hasn't updated itself yet)."""
-    return str(_state().get("sha", ""))[:7]
+    (a ZIP that hasn't updated itself yet). A git checkout says which commit it's on."""
+    return (str(_state().get("sha", "")) or _git_commit())[:7]
+
+
+def _git_commit() -> str:
+    """The commit a git checkout is on, read from .git directly (git itself may not be installed), or ""."""
+    git = ROOT / ".git"
+    try:
+        head = (git / "HEAD").read_text("utf-8").strip()
+        if not head.startswith("ref:"):
+            return head  # a detached checkout: HEAD is the commit
+        ref = head[4:].strip()
+        if (git / ref).is_file():
+            return (git / ref).read_text("utf-8").strip()
+        for line in (git / "packed-refs").read_text("utf-8").splitlines():  # after `git gc`
+            sha, _, name = line.partition(" ")
+            if name.strip() == ref:
+                return sha
+    except OSError:
+        pass
+    return ""
 
 
 def _state() -> dict:
