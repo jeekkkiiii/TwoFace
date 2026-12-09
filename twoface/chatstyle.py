@@ -187,23 +187,30 @@ def is_repeat(text: str, recent: list[str]) -> bool:
     return n in {norm(r) for r in recent}
 
 
+SCORE = re.compile(r"^[+-]\d+$")  # "-2", "+2": norm() would strip the sign, so they're counted by themselves
+
+
 def overused(recent: list[str], emote_names: set[str] | frozenset) -> list[str]:
     """Emotes and phrases chat has leaned on lately, to tell Claude to give them a rest.
-    An emote in a quarter or more of recent messages (at least 4), or a two-word phrase in 3 or more."""
+    A score bit ("-2") in 3 or more recent messages, an emote in a quarter or more (at least 4),
+    or a two-word phrase in 3 or more."""
     if len(recent) < 8:
         return []
     emote_count: Counter = Counter()
+    scores: Counter = Counter()
     pairs: Counter = Counter()
     triples: Counter = Counter()
     for msg in recent:
         words = msg.split()
         emote_count.update({w for w in words if w in emote_names or w in GROUP_OF})
+        scores.update({w for w in words if SCORE.match(w)})
         low = norm(msg).split()
         pairs.update({f"{a} {b}" for a, b in zip(low, low[1:]) if not (a in STOP and b in STOP)})
         triples.update({f"{a} {b} {c}" for a, b, c in zip(low, low[1:], low[2:])
                         if sum(w in STOP for w in (a, b, c)) < 2})
     limit = max(4, len(recent) // 4)
-    out = [e for e, k in emote_count.most_common() if k >= limit]
+    out = [s for s, k in scores.most_common() if k >= 3]  # "-2" gets old fast
+    out += [e for e, k in emote_count.most_common() if k >= limit]
     long = [p for p, k in triples.most_common() if k >= 3]
     # "bro is cooked", not also "bro is" and "is cooked"
     short = [p for p, k in pairs.most_common() if k >= 3 and not any(p in t for t in long)]

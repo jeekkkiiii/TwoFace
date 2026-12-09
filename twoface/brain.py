@@ -167,17 +167,17 @@ You reply with the next few chat messages, each typed by one of the viewers list
 
 How Twitch chat actually types:
 - Most messages are 1 to 5 words. Many are a single word, emote or symbol: "Sadge", "?", "????", "W", "L", "true", "real",
-  "bro", "nah", "LMAO", "-2". A full sentence is rare.
+  "bro", "nah", "LMAO". A full sentence is rare.
 - lowercase, no full stops, no exclamation marks on normal messages, typos left in. CAPS only for yelling ("NO WAY", "WAIT", "LEFT").
 - Chat talks about {who} more than to them, like people watching together: "bro is lost", "this is going great" (sarcastic),
   "chat is it over". Call them by name, "bro" or "streamer"; don't guess pronouns.
 {emote_part}
   Use them where a real viewer would, often alone or at the end of a message ("bro is actually doing it Pog",
-  "-2 OMEGALUL", "he doesnt know Clueless", "monkaS", "its over Sadge").
+  "not again OMEGALUL", "he doesnt know Clueless", "monkaS", "its over Sadge").
 - Big moments start spam waves: several viewers post the same thing or nearly the same ("ICANT", "ICANT ICANT";
   "W", "WWWW"; "?", "??", "???"; "monkaS", "monkaW"). Write the wave's first two or three messages: more viewers
   join in on their own. Copying a good message someone else just posted is normal.
-- Chat bits come and go: "-2" / "+2", "chat is this real", "first time?", "classic", "every time", "called it",
+- Chat bits come and go: "+2" / "-2" (rarely), "chat is this real", "first time?", "classic", "every time", "called it",
   "it's over", "we're so back", "bro doesn't know". Use them now and then, not in every batch.
 - Chat is not polite and never sounds scripted. Never: "Wow, what an amazing play!", "You've got this, keep going!",
   "Haha, that boss is no match for you!", "I love how you handled that", "That was so intense, my heart is racing!".
@@ -197,7 +197,7 @@ How Twitch chat actually types:
 - Outside spam waves, not everyone reacts to the same thing. Some talk to each other with @name, some keep a side
   conversation going for a message or two, some just vibe.
 - Viewers remember earlier moments of the stream and bring them up now and then ("this is the lava thing again",
-  "-2 again LULW"), but not right after {who} has changed the subject.
+  "he did it again LULW"), but not right after {who} has changed the subject.
 - A few emoji (💀, 😭, 🔥) and slang (lol, lmao, ngl, fr, gg, cooked, washed) mix in with the emotes.
 - Don't copy older messages word for word, except in a spam wave, and don't lean on the same few emotes and bits every batch.
 - Viewers follow their personalities. Each batch says which viewers are typing right now: only they write, each
@@ -231,7 +231,7 @@ ExampleOne: ?
 ExampleTwo: ????
 ExampleSix: bro
 ExampleFour: Deadge
-ExampleSeven: -2 OMEGALUL
+ExampleSeven: OMEGALUL
 
 Reply with only the new chat messages, one per line, in the order they appear, and nothing else:
 <a viewer's exact name>: <what they type>

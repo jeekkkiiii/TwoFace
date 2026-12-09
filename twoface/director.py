@@ -465,6 +465,8 @@ class Director:
         tok = wave_token(text, names)
         if not tok or tok in c["echoed"]:
             return
+        if tok in overused(self._recent_texts(), names):  # chat has had plenty of it: no copies
+            return
         seen = c["waves"].setdefault(tok, set())
         seen.add(user)
         if len(seen) >= 2:
