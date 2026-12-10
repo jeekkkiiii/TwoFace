@@ -1,7 +1,7 @@
 # TwoFace Plus: design
 
 Date: 2026-12-10
-Status: draft, waiting for approval
+Status: waiting for the owner's approval
 
 ## Why
 
@@ -66,7 +66,9 @@ v1 stays exactly as it is, in its own repo.
 - **Updates:** TwoFace Plus updates itself from `jeekkkiiii/TwoFace-Plus`, not from v1's repo.
 - **Running both at once:** TwoFace Plus uses its own default port (**8766**), so a streamer can have v1 and
   Plus installed side by side. Otherwise "already running" would open the wrong app's window.
-- Windows comes first (that's where streamers are), then Mac and Linux, as in v1.
+- **The first release is Windows only.** The README says "Windows only for now". The code keeps v1's Mac and
+  Linux paths where they already exist (e.g. `start.sh`), but the installers, sign-in terminals and graphics
+  card check are built and tested for Windows. Mac and Linux are a later release.
 
 ## Approaches considered
 
@@ -88,6 +90,12 @@ v1 stays exactly as it is, in its own repo.
   "Signed in as …" with a **Use a different account** link, which signs out of that app and signs in again.
 - Local uses **Qwen3-VL**: 8B on cards with enough free memory, 4B otherwise.
 - **Model picker** for every service.
+- **Extra paid usage (ChatGPT, Gemini, Grok):** some plans can keep going past a limit and charge for it, and
+  TwoFace can't see that. The first time a streamer picks one of these, a **one-time warning** says: "If your
+  plan lets you buy extra usage, turn that off, or TwoFace could use it". It links to that service's setting,
+  and continuing needs **I understand**. That's saved in `account.json`, per service. Where an app does report
+  paid usage, TwoFace stops automatically, as v1 does for Claude.
+- **Windows first**: see Constraints.
 
 ## The design
 
@@ -218,7 +226,8 @@ Ollama address: `http://localhost:11434` by default, settable for a second PC.
 ```json
 { "provider": "chatgpt",
   "models": { "claude": "claude-opus-5-5", "chatgpt": "…", "local": "qwen3-vl:8b" },
-  "ollama_url": "http://localhost:11434" }
+  "ollama_url": "http://localhost:11434",
+  "extra_usage_warning_ok": ["chatgpt"] }
 ```
 
 - Next to `config.toml`, and added to the updater's keep-list.
@@ -267,7 +276,6 @@ The OBS overlay stays connected and goes quiet until a new choice is made.
 - Exact command-line flags for each app, verified against current versions.
 - Whether each app can stay started and waiting (as v1 does with Claude Code).
 - The built-in model lists for ChatGPT, Gemini and Grok.
-- How sign-in opens on Mac and Linux (terminal app choice).
 - Tests: v1 has none. Add tests for the reply parsing, `account.json`, the sign-in state machine, and each
   provider against a fake command-line app (a small script that prints canned output). No real accounts in
   tests.
