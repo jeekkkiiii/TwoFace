@@ -142,3 +142,25 @@ def test_save_without_tomlkit_is_a_save_error(tmp_path, monkeypatch):
     with pytest.raises(config.SaveError, match="start"):
         config.save(p, {"chat.speed": "busy"})
     assert tomllib.loads(p.read_text())["chat"]["speed"] == "quiet"
+
+
+# A browser that goes away while TwoFace is still sending it the welcome messages.
+async def test_window_gone_during_hello_is_forgotten(app_client, monkeypatch, caplog):
+    import asyncio
+    from aiohttp import web
+
+    client, _, hub = app_client[:3]
+    real_send = web.WebSocketResponse.send_str
+
+    async def send_str(self, data, *a, **k):
+        if '"type": "hello"' in data:
+            raise ConnectionResetError("Cannot write to closing transport")
+        return await real_send(self, data, *a, **k)
+
+    monkeypatch.setattr(web.WebSocketResponse, "send_str", send_str)
+    ws = await client.ws_connect("/ws?role=panel&app=1&win=abc")
+    await ws.receive()  # the server ends the connection
+    await asyncio.sleep(0.1)
+    assert not hub.panels and not hub.app_windows
+    assert hub.last_window == "abc"  # TwoFace knows the window went away
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]

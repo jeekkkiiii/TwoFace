@@ -203,39 +203,39 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
         if win:
             hub.app_windows[ws] = win
             hub.window_closed_at = None
-        # The emote pictures first, so the replayed chat below already shows them.
-        if emotes is not None:
-            await ws.send_str(json.dumps(emotes_event()))
-        # Replay recent chat so a refreshed browser source doesn't come back empty.
-        for event in list(d.history)[-30:]:
-            await ws.send_str(json.dumps({**event, "replay": True}))
-        if role == "panel":
-            await ws.send_str(json.dumps({
-                "type": "hello",
-                "voice_engine": str(cfg.voice.engine).lower(),
-                # The language the browser mic listens for: voice.language, or chat's language when that's "auto".
-                "language": (str(cfg.voice.language) if str(cfg.voice.language).lower() not in ("", "auto")
-                             else str(cfg.streamer.language)),
-                "transcript": [{"t": t, "text": x, "source": src, "to_chat": c} for t, x, src, c in d.transcript],
-                "port": int(cfg.server.port),
-                "moods": {name: about for name, (about, _, _) in MOODS.items()},
-                "categories": categories.public(),
-                "log": list(hub.log),
-                "token": token,  # this panel already proved it has it: for the OBS link it shows
-                "version": updater.installed(),
-                "settings": {
-                    "groups": [{"key": key, "title": title} for key, title in settings.GROUPS],
-                    "schema": settings.public_schema(),
-                    "values": settings_values(),
-                    "pending_restart": sorted(hub.pending_restart),
-                    "can_edit": local and cfg_path is not None,
-                    "mics": await asyncio.to_thread(_mics),
-                },
-            }))
-            await ws.send_str(json.dumps(d.status()))
-        elif role == "dock":
-            await ws.send_str(json.dumps(d.status()))
         try:
+            # The emote pictures first, so the replayed chat below already shows them.
+            if emotes is not None:
+                await ws.send_str(json.dumps(emotes_event()))
+            # Replay recent chat so a refreshed browser source doesn't come back empty.
+            for event in list(d.history)[-30:]:
+                await ws.send_str(json.dumps({**event, "replay": True}))
+            if role == "panel":
+                await ws.send_str(json.dumps({
+                    "type": "hello",
+                    "voice_engine": str(cfg.voice.engine).lower(),
+                    # The language the browser mic listens for: voice.language, or chat's language when that's "auto".
+                    "language": (str(cfg.voice.language) if str(cfg.voice.language).lower() not in ("", "auto")
+                                 else str(cfg.streamer.language)),
+                    "transcript": [{"t": t, "text": x, "source": src, "to_chat": c} for t, x, src, c in d.transcript],
+                    "port": int(cfg.server.port),
+                    "moods": {name: about for name, (about, _, _) in MOODS.items()},
+                    "categories": categories.public(),
+                    "log": list(hub.log),
+                    "token": token,  # this panel already proved it has it: for the OBS link it shows
+                    "version": updater.installed(),
+                    "settings": {
+                        "groups": [{"key": key, "title": title} for key, title in settings.GROUPS],
+                        "schema": settings.public_schema(),
+                        "values": settings_values(),
+                        "pending_restart": sorted(hub.pending_restart),
+                        "can_edit": local and cfg_path is not None,
+                        "mics": await asyncio.to_thread(_mics),
+                    },
+                }))
+                await ws.send_str(json.dumps(d.status()))
+            elif role == "dock":
+                await ws.send_str(json.dumps(d.status()))
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT or role not in ("panel", "dock"):
                     continue
@@ -246,6 +246,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
                 if not isinstance(cmd, dict):
                     continue
                 await handle_command(cmd, ws, local)
+        except ConnectionResetError:
+            pass  # the browser went away while TwoFace was still writing to it: an ordinary disconnect
         finally:
             group.discard(ws)
             if win:
