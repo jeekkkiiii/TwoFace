@@ -58,12 +58,12 @@ What you should know:
 <details>
 <summary>Using a Claude API account instead</summary>
 
-Set `connection = "api"` in `config.toml`. Then either sign in with `ant auth login` (install `ant` from its [releases page](https://github.com/anthropics/anthropic-cli/releases), or `brew install anthropics/tap/ant` on Mac), or create a key at [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) and put it in `config.toml` as `api_key = "..."`. API usage is billed per use to your Console account, separately from any subscription.
+In the control panel, open **Settings → Claude** and set **How TwoFace reaches Claude** to `api` (or set `connection = "api"` in `config.toml`). Then either sign in with `ant auth login` (install `ant` from its [releases page](https://github.com/anthropics/anthropic-cli/releases), or `brew install anthropics/tap/ant` on Mac), or create a key at [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) and paste it in **Settings → Claude → API key**. Click **Save & restart**. API usage is billed per use to your Console account, separately from any subscription.
 </details>
 
 ### 3. Turn on OBS's WebSocket
 
-In OBS: **Tools → WebSocket Server Settings**. Tick **Enable WebSocket server**, then click **Show Connect Info** and copy the password into `config.toml`:
+In OBS: **Tools → WebSocket Server Settings**. Tick **Enable WebSocket server**, then click **Show Connect Info** and copy the password. Once TwoFace is running (step 4), paste it in **Settings → OBS → OBS password** and click **Save & restart**. Or put it in `config.toml` before you start:
 
 ```toml
 [obs]
@@ -122,7 +122,14 @@ Run `start.bat --demo` (or `./start.sh --demo`). Chat uses canned lines instead 
 
 ## Make it yours
 
-Everything is in `config.toml`, with comments. The most useful settings:
+Click **Settings** at the top of the control panel to change any setting while TwoFace runs:
+
+- **Save** applies chat, screen and stream settings straight away. Settings tagged *applies after restart* (the Claude model, your mic, OBS, viewers...) need **Save & restart**: TwoFace restarts itself, chat is gone for a moment, and the window reconnects by itself.
+- Settings can only be changed on the PC running TwoFace. From another device they're view-only.
+- The quick buttons on the control panel (how busy, mood, glazing, emote only, what you're streaming) are remembered for next time too.
+- Everything is saved in `config.toml`, with comments, so you can still edit it by hand (restart TwoFace afterwards).
+
+The most useful settings, with their names in `config.toml`:
 
 | Setting | What it does |
 | --- | --- |
@@ -216,7 +223,7 @@ TwoFace keeps itself up to date. Every time it starts, it asks GitHub whether th
 
 - **What it never touches:** your `config.toml`, your `emotes` folder, `access_token.txt`, `twoface.log` and the Python setup in `.venv`. New settings get their default until you add them to `config.toml` (see `config.example.toml`).
 - **When it can't update** (you're offline, GitHub is down, or installing a package fails), it starts the version you have and tries again next time. A half-finished update can't happen: new packages are installed before any file is replaced.
-- **To update only when you choose:** set `updates.auto = false` in `config.toml`. TwoFace then only tells you in the control panel when there's an update. To install it, start once with `start.bat --update` (or `./start.sh --update`).
+- **To update only when you choose:** turn off **Install updates by itself** in **Settings → Updates** (`updates.auto = false` in `config.toml`). TwoFace then only tells you in the control panel when there's an update. To install it, start once with `start.bat --update` (or `./start.sh --update`).
 - **To skip the check once,** start with `--no-update`.
 - **If you downloaded TwoFace with git** (`git clone`), it never updates itself, so it won't overwrite your work: use `git pull`.
 
@@ -269,13 +276,13 @@ To compare, look at `twoface.log`: each line says how long it took to transcribe
 
 | Problem | Fix |
 | --- | --- |
-| Panel says "can't reach OBS" | OBS must be open, with Tools → WebSocket Server Settings → Enable ticked, and the port and password in `config.toml` must match. Restart TwoFace after changing the config. |
-| Panel says "Claude Code isn't installed" | Do [step 2](#2-connect-it-to-your-claude-subscription), then open a **new** terminal (or restart your PC) and start TwoFace again. If it still can't find it, put the full path to `claude.exe` in `claude.cli_path`. |
+| Panel says "can't reach OBS" | OBS must be open, with Tools → WebSocket Server Settings → Enable ticked, and the port and password in **Settings → OBS** must match. Fix them there, then click **Save & restart**. |
+| Panel says "Claude Code isn't installed" | Do [step 2](#2-connect-it-to-your-claude-subscription), then open a **new** terminal (or restart your PC) and start TwoFace again. If it still can't find it, put the full path to `claude.exe` in **Settings → Advanced → Claude Code location** (`claude.cli_path`). |
 | Panel says "isn't signed in" | Run `claude` in a terminal, sign in (or type `/login`), then restart TwoFace. Chat runs in demo mode until then. |
 | Panel says "Stopped to protect your plan" | A plan limit is at 95% or more. Nothing is sent to Claude until it resets, and then chat switches back on by itself. Next time, use a lighter model or slow chat down. |
 | Panel says Claude Code "is using an API key" or a cloud provider | Claude Code would bill that instead of your plan, so TwoFace won't use it. Run `claude`, type `/login`, choose your Claude subscription account, and remove any `ANTHROPIC_API_KEY` or `apiKeyHelper` you set up for Claude Code. |
 | Panel warns "Usage credits are ON" | Turn them off at claude.ai → Settings → Usage if you want extra charges to be impossible. |
-| Panel says your plan can't use a model | Set `claude.model = "sonnet"` in `config.toml`. |
+| Panel says your plan can't use a model | In **Settings → Claude**, pick `claude-sonnet-5-5` as the model, then click **Save & restart**. |
 | (API account) "No Claude credentials found" or "credit balance is too low" | Sign in with `ant auth login` or set `api_key`, and add credits in the Claude Console under Billing. |
 | Chat doesn't hear me | Check the level meter in the panel while you talk. Pick the right mic with `voice.mic`, or raise `voice.sensitivity` (try `1.5`–`2`). |
 | Chat reacts to my keyboard or game sound | Lower `voice.sensitivity` (try `0.7`) and use headphones. |
