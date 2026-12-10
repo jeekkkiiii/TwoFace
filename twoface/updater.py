@@ -31,6 +31,7 @@ STATE = ROOT / ".twoface-version"  # the version installed: commit, its message,
 KEEP_FILES = {"config.toml", "access_token.txt", "twoface.log", ".twoface-version", "twoface_state.json"}
 KEEP_DIRS = {".venv", "emotes", ".git", "__pycache__"}
 JUST_UPDATED = "TWOFACE_UPDATED"  # set for the restarted TwoFace: say what changed, don't check again
+RESTARTED = "TWOFACE_RESTARTED"  # "settings": restarted from the Settings page (keep the window, skip the update check)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -223,10 +224,35 @@ def _notice(text: str) -> None:
                          daemon=True).start()
 
 
-def restart() -> None:
-    """Starts the updated TwoFace in place of this one, with the same options."""
-    env = {**os.environ, JUST_UPDATED: _state().get("sha", "1")[:7] or "1"}
-    args = [sys.executable, "-m", "twoface", *sys.argv[1:]]
+def restart_args(argv: list[str], drop_port: bool) -> list[str]:
+    """The command-line options for the restarted TwoFace. drop_port: the port was changed in Settings, so an
+    old --port mustn't override it."""
+    if not drop_port:
+        return list(argv)
+    out, skip = [], False
+    for arg in argv:
+        if skip:
+            skip = False
+        elif arg == "--port":
+            skip = True
+        elif not arg.startswith("--port="):
+            out.append(arg)
+    return out
+
+
+def restart_env(reason: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k not in (JUST_UPDATED, RESTARTED)}
+    if reason == "settings":
+        env[RESTARTED] = "settings"
+    else:
+        env[JUST_UPDATED] = _state().get("sha", "1")[:7] or "1"
+    return env
+
+
+def restart(reason: str = "update", drop_port: bool = False) -> None:
+    """Starts TwoFace again in place of this one, with the same options: after an update, or from Settings."""
+    env = restart_env(reason)
+    args = [sys.executable, "-m", "twoface", *restart_args(sys.argv[1:], drop_port)]
     if sys.platform == "win32":
         # Windows can't swap the running program: run the new one and wait, so a terminal window stays with it.
         sys.exit(subprocess.call(args, cwd=ROOT, env=env))

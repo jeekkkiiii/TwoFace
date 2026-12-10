@@ -7,6 +7,7 @@ import json
 import hmac
 import logging
 import secrets
+import socket
 import time
 from collections import deque
 from pathlib import Path
@@ -36,6 +37,16 @@ def is_local(request: web.Request) -> bool:
     """True when the page was opened on the PC running TwoFace: only then can Settings be changed."""
     hostname = request.host.rsplit(":", 1)[0].strip("[]").lower()
     return (request.remote or "") in LOOPBACK and hostname in LOCAL_NAMES
+
+
+def port_free(host: str, port: int) -> bool:
+    """True if TwoFace could listen on this port (nothing else is using it)."""
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as s:
+            s.bind((host if host not in ("", "0.0.0.0", "::") else "", port))
+        return True
+    except OSError:
+        return False
 
 
 def access_token(cfg) -> str:
@@ -75,6 +86,8 @@ class Hub:
         # Settings saved in this session that only take effect after a restart: key -> the saved value.
         self.saved_for_restart: dict[str, object] = {}
         self.saver = None  # settings.QuickSaver, set by make_app
+        self.restart = asyncio.Event()  # Save & restart: TwoFace stops and starts again with the new settings
+        self.restart_new_port: int | None = None
 
     @property
     def pending_restart(self) -> set[str]:
@@ -283,6 +296,28 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
         await settings_changed()
         return True
 
+    async def save_and_restart(values, ws, local: bool) -> None:
+        """Save & restart: save first; restart only if that worked and the new port (if any) is free."""
+        result = {"type": "settings_result", "ok": False, "errors": {}, "message": "", "applied": [], "restart": []}
+        if not local or cfg_path is None:
+            await reply(ws, {**result, "message": NOT_HERE})
+            return
+        clean, errors = settings.validate(values, local) if isinstance(values, dict) else ({}, {"": "?"})
+        if not errors:
+            def after(key):
+                return clean.get(key, hub.saved_for_restart.get(key, settings.current(cfg, key)))
+            port, host = after("server.port"), str(after("server.host"))
+            if port != int(cfg.server.port) and not port_free(host, port):
+                await reply(ws, {**result, "message": f"Port {port} is in use by another program: pick another one."})
+                return
+        if values and not await save_settings(values, ws, local):
+            return
+        new_port = hub.saved_for_restart.get("server.port")
+        hub.restart_new_port = int(new_port) if new_port is not None else None
+        log.info("Restarting TwoFace with your new settings...")
+        await hub.to_panels({"type": "restarting", "new_port": hub.restart_new_port})
+        hub.restart.set()
+
     def quick(clean: dict, save: bool = True) -> None:
         """A quick button on the control panel: use it now and remember it for next time."""
         settings.apply(cfg, director_ref["director"], clean)
@@ -294,6 +329,9 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
         kind = cmd.get("type")
         if kind == "settings_save":
             await save_settings(cmd.get("values"), ws, local)
+            return
+        if kind == "settings_restart":
+            await save_and_restart(cmd.get("values") or {}, ws, local)
             return
         if kind in ("speech", "say"):
             await d.on_speech(str(cmd.get("text", ""))[:500])

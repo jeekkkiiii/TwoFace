@@ -10,6 +10,7 @@ if sys.version_info < (3, 11):
 import argparse
 import asyncio
 import logging
+import os
 import time
 
 from aiohttp import web
@@ -25,6 +26,7 @@ from .viewers import build_roster
 
 log = logging.getLogger("twoface")
 WINDOW_GRACE = 4  # seconds after the window closes, in case it was only reloading
+REOPEN_AFTER = 15  # after a restart from Settings: open a window if the old one hasn't come back by then
 
 
 def app_url(cfg) -> str:
@@ -80,7 +82,9 @@ def lower_priority() -> None:
         log.warning("Couldn't lower TwoFace's priority (%s).", e)
 
 
-async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
+async def amain(args, cfg, cfg_path, windowed: bool = False) -> int | None | bool:
+    """Runs TwoFace until it's stopped. Returns False normally; after Save & restart, the new port (None if it
+    didn't change) for main() to restart with."""
     roster = build_roster(int(cfg.viewers.count), int(cfg.viewers.seed), cfg.viewers.regulars)
     emotes = EmoteStore()
     connection = str(cfg.claude.connection).lower()
@@ -98,6 +102,9 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
     panel_log = PanelLog(hub, loop)
     logging.getLogger().addHandler(panel_log)
     updater.announce()  # just updated: say what's new in the control panel too
+    restarted = getattr(args, "restarted", False)
+    if restarted:
+        log.info("Restarted with your new settings.")
     director = Director(cfg, roster, brain, grabber, hub, emotes)
     director_ref = {"director": director}
     voice_ref: dict = {}
@@ -146,8 +153,16 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
   3. Optional: chat and quick controls inside OBS. Docks > Custom Browser Docks, URL:
        http://{shown}:{port}/dock{q}
 """ + ("  Closing the TwoFace window stops it.\n" if args.app else "  Press Ctrl+C to stop.\n"))
-    if args.app:
+    if args.app and not restarted:
         desktop.open_window(app_url(cfg))
+
+    async def reopen_window():
+        # Restarted from Settings: the open window reconnects by itself. If it doesn't (it was closed, or
+        # the port changed and it couldn't follow), open a new one.
+        await asyncio.sleep(REOPEN_AFTER)
+        if not hub.app_windows:
+            desktop.open_window(app_url(cfg))
+        await asyncio.Event().wait()  # runs until TwoFace stops
 
     async def status_pump():
         # Mic level and status for the control panel.
@@ -175,8 +190,11 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
                 log.info("The TwoFace window was closed, so TwoFace is stopping.")
                 return
 
+    restart_wait = asyncio.create_task(hub.restart.wait())
     tasks = [asyncio.create_task(director.run()), asyncio.create_task(status_pump()),
-             asyncio.create_task(slow_status())]
+             asyncio.create_task(slow_status()), restart_wait]
+    if args.app and restarted:
+        tasks.append(asyncio.create_task(reopen_window()))
     if bool(cfg.emotes.auto_download) and not emotes.downloaded:
         # First launch: fetch the Twitch, BTTV and 7TV emote pictures once (a few MB). After that they're on this PC.
         log.info("Downloading Twitch, BTTV and 7TV emotes for the first time...")
@@ -185,8 +203,11 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
     try:
         done, _ = await asyncio.wait(tasks + ([closing] if closing else []), return_when=asyncio.FIRST_COMPLETED)
         for t in done:
-            if t is not closing and t.exception():
+            if t is not closing and t is not restart_wait and t.exception():
                 raise t.exception()
+        if restart_wait in done:
+            await asyncio.sleep(0.3)  # let the "Restarting..." message reach the control panel
+            return hub.restart_new_port
     finally:
         for t in tasks + ([closing] if closing else []):
             t.cancel()
@@ -198,10 +219,13 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
             brain.close()  # a Claude Code waiting for the next batch
         logging.getLogger().removeHandler(panel_log)
         await runner.cleanup()
+    return False
 
 
 def main(argv=None) -> None:
     args = parse_args(argv)
+    # Restarted from the Settings page? Taken out of the environment so a later update restart doesn't see it.
+    args.restarted = os.environ.pop(updater.RESTARTED, "") == "settings"
     if args.make_shortcut:
         print(desktop.make_shortcut())
         return
@@ -227,7 +251,8 @@ def main(argv=None) -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     # obsws_python prints a full traceback on every failed connect; the control panel explains it instead.
     logging.getLogger("obsws_python").setLevel(logging.CRITICAL)
-    if not args.list_mics and not args.no_update and updater.update(cfg, force=args.update):
+    if (not args.list_mics and not args.no_update and not args.restarted
+            and updater.update(cfg, force=args.update)):
         updater.restart()  # the new version starts in this one's place
         return
     if bool(cfg.performance.game_first) and not args.list_mics:
@@ -241,7 +266,9 @@ def main(argv=None) -> None:
             print(f"Couldn't list microphones: {e}")
         return
     try:
-        asyncio.run(amain(args, cfg, cfg_path, windowed))
+        result = asyncio.run(amain(args, cfg, cfg_path, windowed))
+        if result is not False:
+            updater.restart("settings", drop_port=result is not None)  # Save & restart
     except KeyboardInterrupt:
         print("\nBye! TwoFace stopped.")
     except CantStart as e:
