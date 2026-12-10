@@ -1,0 +1,3 @@
+# Only for running TwoFace's tests:  pip install -r requirements-dev.txt
+pytest>=8
+pytest-asyncio>=0.23
