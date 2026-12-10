@@ -1,3 +1,4 @@
+import asyncio
 import socket
 import tomllib
 
@@ -91,3 +92,21 @@ async def test_restart_to_new_port(app_client):
     await ws.send_json({"type": "settings_restart", "values": {"server.port": free}})
     ev = await first_of_type(ws, "restarting")
     assert ev["new_port"] == free and hub.restart_new_port == free
+
+
+async def test_close_all_ends_connections(app_client):
+    # Shutting down waits for open connections, so they're closed first: otherwise a restart takes ~20 s
+    # with the control panel and the OBS overlay connected.
+    import aiohttp
+
+    client, _, hub = app_client[:3]
+    ws_panel = await panel(client)
+    ws_overlay = await client.ws_connect("/ws?role=overlay")
+    await first_of_type(ws_panel, "hello")
+    await hub.close_all()
+    for ws in (ws_panel, ws_overlay):
+        msg = await asyncio.wait_for(ws.receive(), 2)
+        while msg.type == aiohttp.WSMsgType.TEXT:
+            msg = await asyncio.wait_for(ws.receive(), 2)
+        assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSING)
+    assert not hub.panels and not hub.overlays

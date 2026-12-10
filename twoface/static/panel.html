@@ -6,6 +6,7 @@
 <title>TwoFace control panel</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="icon" href="/static/icon.png" type="image/png" sizes="256x256">
+<link rel="stylesheet" href="/static/settings.css">
 <style>
   :root {
     /* TwoFace's colours, from the logo */
@@ -140,7 +141,9 @@
   <span id="conn">connecting...</span>
   <span id="version" title="The TwoFace version running"></span>
   <span id="app-hint" hidden>Closing this window stops TwoFace. Minimise it to keep chat going.</span>
+  <button id="open-settings" type="button">Settings</button>
 </header>
+<div id="restart-banner" role="status" hidden></div>
 <main>
   <div class="col left">
     <section>
@@ -288,6 +291,7 @@
     </section>
   </div>
 </main>
+<div id="settings-view" hidden></div>
 
 <script>
 (() => {
@@ -305,6 +309,13 @@
   $("dock-copy").onclick = () => navigator.clipboard.writeText(dockUrl).then(() => { $("dock-copy").textContent = "Copied"; setTimeout(() => $("dock-copy").textContent = "Copy", 1500); });
 
   const send = (obj) => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
+  // For the Settings page (settings.js): send commands, and hear about messages from TwoFace. A handler
+  // registered after a message already arrived gets the latest one straight away.
+  const handlers = {}, latest = {};
+  window.TwoFace = {
+    send, restarting: false,
+    on(type, fn) { (handlers[type] ||= []).push(fn); if (latest[type]) fn(latest[type]); },
+  };
   const time = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   function setDot(id, state) { $(id).className = "dot " + state; }
@@ -501,12 +512,19 @@
     ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=panel" + (appWindow ? "&app=1&win=" + win : ""));
     ws.onopen = () => { $("conn").textContent = "connected"; $("chat").replaceChildren(); };
     ws.onclose = () => {
-      $("conn").textContent = appWindow ? "TwoFace has stopped. Start it again from the TwoFace icon on your desktop."
-                                        : "disconnected: is TwoFace still running?";
+      $("conn").textContent = window.TwoFace.restarting ? "restarting..."
+        : appWindow ? "TwoFace has stopped. Start it again from the TwoFace icon on your desktop."
+                    : "disconnected: is TwoFace still running?";
       setTimeout(connect, 1500);
     };
     ws.onmessage = (e) => {
       const ev = JSON.parse(e.data);
+      if (["hello", "settings", "settings_result", "restarting"].includes(ev.type)) {
+        latest[ev.type] = ev;
+        for (const fn of handlers[ev.type] || []) {
+          try { fn(ev); } catch (err) { console.error(err); }
+        }
+      }
       if (ev.type === "chat") {
         appendLine($("chat"), [span("t", time(ev.t)), span("n", ev.name, ev.color), document.createTextNode(": "),
                                withEmotes(ev.text)], 200);
@@ -610,5 +628,6 @@
   }
 })();
 </script>
+<script src="/static/settings.js"></script>
 </body>
 </html>

@@ -100,6 +100,17 @@ class Hub:
         if not self.app_windows and win == self.last_window and win in self.closing and self.window_closed_at is None:
             self.window_closed_at = time.time()
 
+    async def close_all(self) -> None:
+        """Closes every overlay, panel and dock connection. TwoFace's web server waits for open connections
+        when it stops, so without this a restart from Settings would hang for many seconds."""
+        for group in (self.overlays, self.panels, self.docks):
+            for ws in list(group):
+                try:
+                    await asyncio.wait_for(ws.close(code=1012, message=b"restarting"), 2)
+                except Exception:
+                    pass
+                group.discard(ws)
+
     async def _send(self, targets, event: dict) -> None:
         data = json.dumps(event)
         for ws in list(targets):
@@ -294,6 +305,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             log.info("Settings saved%s.", f" ({len(later)} after a restart)" if later else "")
         await reply(ws, {**result, "ok": True, "applied": now, "restart": later})
         await settings_changed()
+        await director_ref["director"].push_status()  # the quick buttons show the new speed, mood...
         return True
 
     async def save_and_restart(values, ws, local: bool) -> None:
@@ -410,6 +422,11 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
     app.router.add_get("/api/last-shot.jpg", last_shot)
     app.router.add_get("/ws", ws_handler)
     app.router.add_post("/api/closing", closing)
+    async def settings_file(request):
+        # The Settings page's code: never kept from an older version either.
+        return page(request.match_info["name"])
+
+    app.router.add_get("/static/{name:settings\\.(?:js|css)}", settings_file)
     app.router.add_static("/static", STATIC)
     return app
 

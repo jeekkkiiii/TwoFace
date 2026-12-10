@@ -1,0 +1,359 @@
+// The Settings page inside the control panel. It's drawn from the list of settings TwoFace sends (hello.settings),
+// sends only what you changed, and shows what applied now and what waits for a restart.
+(() => {
+  const T = window.TwoFace;
+  const $ = (id) => document.getElementById(id);
+  const view = $("settings-view"), main = document.querySelector("main"), openBtn = $("open-settings");
+
+  let schema = [], groups = [], values = {}, pending = new Set(), canEdit = false, mics = [];
+  let moodsAbout = {}, categories = [];
+  const fields = new Map();    // key -> { setting, box, control }
+  const touched = new Map();   // key -> the value you typed but haven't saved
+  let errors = {};
+  let barMsg = "", barKind = "";
+
+  function el(tag, attrs = {}, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (v !== false && v !== null && v !== undefined) e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids) if (kid) e.append(kid);
+    return e;
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const EMPTY_LABEL = { "streamer.camera": "No webcam on screen", "claude.ambient_model": "Same model" };
+
+  // ---- one control per kind of setting: { el, get(), set(value) } ----
+  function seg(options, onPick) {
+    const box = el("div", { class: "seg" });
+    let cur;
+    for (const [value, label] of options) {
+      box.append(el("button", { type: "button", text: label, onclick: () => { cur = value; paint(); onPick(); } }));
+    }
+    const paint = () => [...box.children].forEach((b, i) => b.classList.toggle("sel", options[i][0] === cur));
+    return { el: box, get: () => cur, set: (v) => { cur = v; paint(); } };
+  }
+
+  function selectWithOther(s, options, otherLabel, changed) {
+    // A dropdown; "Other..." shows a text box for a value that isn't in the list.
+    const OTHER = "__other";
+    const sel = el("select", { "aria-label": s.label });
+    for (const [value, label] of options) {
+      if (Array.isArray(label)) {  // a group of options
+        const g = el("optgroup", { label: value });
+        for (const [v, l] of label) g.append(new Option(l, v));
+        sel.append(g);
+      } else sel.append(new Option(label, value));
+    }
+    sel.append(new Option(otherLabel, OTHER));
+    const text = el("input", { type: "text", maxlength: s.maxlen, placeholder: "Type it here", hidden: true });
+    const known = new Set([...sel.options].map((o) => o.value).filter((v) => v !== OTHER));
+    sel.onchange = () => { text.hidden = sel.value !== OTHER; if (!text.hidden) text.focus(); changed(); };
+    text.oninput = changed;
+    return {
+      el: el("div", { class: "row" }, sel, text),
+      get: () => (sel.value === OTHER ? text.value.trim() : sel.value),
+      set: (v) => {
+        v = v ?? "";
+        if (known.has(v)) { sel.value = v; text.hidden = true; }
+        else { sel.value = OTHER; text.hidden = false; text.value = v; }
+      },
+    };
+  }
+
+  function control(s, changed) {
+    switch (s.kind) {
+      case "bool":
+        return seg([[true, "On"], [false, "Off"]], changed);
+      case "int": case "float": {
+        const input = el("input", { type: "number", min: s.min, max: s.max, step: s.kind === "int" ? 1 : 0.1,
+                                    "aria-label": s.label, oninput: changed });
+        return { el: input, get: () => (input.value.trim() === "" ? null : Number(input.value)),
+                 set: (v) => { input.value = v ?? ""; } };
+      }
+      case "str": {
+        const input = el("input", { type: "text", maxlength: s.maxlen, "aria-label": s.label, oninput: changed });
+        return { el: input, get: () => input.value, set: (v) => { input.value = v ?? ""; } };
+      }
+      case "text": {
+        const area = el("textarea", { maxlength: s.maxlen, rows: 3, "aria-label": s.label, oninput: changed });
+        return { el: area, get: () => area.value, set: (v) => { area.value = v ?? ""; } };
+      }
+      case "choice": {
+        const opts = s.choices.map((c) => [c, c === "" ? (EMPTY_LABEL[s.key] || "None") : c]);
+        if (opts.length <= 3 && opts.every(([, l]) => l.length <= 14)) return seg(opts, changed);
+        const sel = el("select", { "aria-label": s.label, onchange: changed });
+        for (const [v, l] of opts) sel.append(new Option(l, v));
+        return { el: sel, get: () => sel.value, set: (v) => { sel.value = v; } };
+      }
+      case "choice_or_text":
+        return selectWithOther(s, s.choices.map((c) => [c, c === "" ? (EMPTY_LABEL[s.key] || "None") : c]),
+                               "Other...", changed);
+      case "mic":
+        return selectWithOther(s, [["", "System default"], ...mics.map((m) => [m, m])], "Other (name or number)...", changed);
+      case "category": {
+        const byGroup = new Map();
+        for (const c of categories) { if (!byGroup.has(c.group)) byGroup.set(c.group, []); byGroup.get(c.group).push([c.name, c.name]); }
+        return selectWithOther(s, [["", "Not set: chat goes by the screen"], ...byGroup.entries()], "Another game...", changed);
+      }
+      case "secret": {
+        const input = el("input", { type: "password", maxlength: s.maxlen, autocomplete: "off", "aria-label": s.label });
+        let isSet = false, clear = false;
+        const note = el("span", { class: "help" });
+        const clearBtn = el("button", { type: "button", class: "linkish", text: "Clear" });
+        const paint = () => {
+          input.placeholder = clear ? "Will be cleared when you save" : isSet ? "•••••• (saved)" : "Not set";
+          clearBtn.hidden = !isSet || clear;
+          note.textContent = isSet && !clear ? "Leave it empty to keep it." : "";
+        };
+        input.oninput = () => { clear = false; paint(); changed(); };
+        clearBtn.onclick = () => { input.value = ""; clear = true; paint(); changed(); };
+        return {
+          el: el("div", { class: "row" }, input, clearBtn, note),
+          // undefined = unchanged (nothing is sent), null = clear it
+          get: () => (clear ? null : input.value ? input.value : undefined),
+          set: (v) => { isSet = !!(v && v.set); clear = false; input.value = ""; paint(); },
+        };
+      }
+      case "words": {
+        let words = [];
+        const chips = el("div", { class: "wordchips" });
+        const input = el("input", { type: "text", maxlength: 60, placeholder: "Add a word, then Enter" });
+        const paint = () => chips.replaceChildren(...words.map((w, i) => el("span", {}, w,
+          el("button", { type: "button", title: "Remove", "aria-label": "Remove " + w, text: "×",
+                         onclick: () => { words = words.filter((_, j) => j !== i); paint(); changed(); } }))));
+        const add = () => {
+          const w = input.value.trim();
+          if (w && !words.includes(w)) { words = [...words, w]; paint(); changed(); }
+          input.value = "";
+        };
+        input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+        return { el: el("div", { class: "ctl" }, chips, el("div", { class: "row" }, input,
+                   el("button", { type: "button", text: "Add", onclick: add }))),
+                 get: () => words, set: (v) => { words = [...(v || [])]; paint(); } };
+      }
+      case "moods": {
+        let picked = [];
+        const box = el("div", { class: "chips" });
+        const paint = () => [...box.children].forEach((b) => b.classList.toggle("sel",
+          b.dataset.v ? picked.includes(b.dataset.v) : picked.length === 0));
+        box.append(el("button", { type: "button", "data-v": "", text: "Normal",
+                                  onclick: () => { picked = []; paint(); changed(); } }));
+        for (const [name, about] of Object.entries(moodsAbout)) {
+          box.append(el("button", { type: "button", "data-v": name, text: name, title: about, onclick: () => {
+            picked = picked.includes(name) ? picked.filter((m) => m !== name) : [...picked, name]; paint(); changed();
+          } }));
+        }
+        return { el: box, get: () => picked, set: (v) => { picked = [...(v || [])]; paint(); } };
+      }
+      case "regulars": {
+        let rows = [];
+        const list = el("div", { class: "regs" });
+        const paint = () => {
+          list.replaceChildren(...rows.map((r, i) => {
+            const name = el("input", { type: "text", maxlength: 25, placeholder: "Name", value: r.name || "",
+                                       oninput: (e) => { r.name = e.target.value; changed(); } });
+            const who = el("input", { type: "text", maxlength: 200, placeholder: "Personality (optional)",
+                                      value: r.personality || "",
+                                      oninput: (e) => { r.personality = e.target.value; changed(); } });
+            const badges = el("span", {}, ...["mod", "vip", "sub"].map((b) => el("label", {},
+              el("input", { type: "checkbox", checked: (r.badges || []).includes(b), onchange: (e) => {
+                r.badges = e.target.checked ? [...(r.badges || []), b] : (r.badges || []).filter((x) => x !== b);
+                changed();
+              } }), " " + b)));
+            const remove = el("button", { type: "button", text: "Remove",
+                                          onclick: () => { rows.splice(i, 1); paint(); changed(); } });
+            return el("div", { class: "reg" }, name, who, badges, remove);
+          }));
+        };
+        const add = el("button", { type: "button", text: "Add a regular",
+                                   onclick: () => { rows.push({ name: "" }); paint(); changed(); } });
+        const clean = () => rows.map((r) => {
+          const out = { name: (r.name || "").trim() };
+          if ((r.personality || "").trim()) out.personality = r.personality.trim();
+          if ((r.badges || []).length) out.badges = r.badges;
+          return out;
+        });
+        return { el: el("div", { class: "ctl" }, list, el("div", {}, add)), get: clean,
+                 set: (v) => { rows = (v || []).map((r) => ({ ...r, badges: [...(r.badges || [])] })); paint(); } };
+      }
+    }
+    return { el: el("span", { class: "help", text: "Edit this one in config.toml." }), get: () => undefined, set: () => {} };
+  }
+
+  // ---- building the page ----
+  function build() {
+    fields.clear();
+    const nav = el("nav", { class: "set-nav", "aria-label": "Settings groups" });
+    const cards = el("div", { class: "set-cards" });
+    for (const g of groups) {
+      const items = schema.filter((s) => s.group === g.key);
+      if (!items.length) continue;
+      nav.append(el("a", { href: "#set-" + g.key, text: g.title, onclick: (e) => {
+        e.preventDefault(); const c = $("set-" + g.key); if (c.tagName === "DETAILS") c.open = true;
+        c.closest("section").scrollIntoView({ behavior: "smooth" });
+      } }));
+      const body = items.map(fieldBox);
+      if (g.key === "advanced") {
+        cards.append(el("section", {}, el("details", { id: "set-" + g.key },
+          el("summary", {}, el("h2", { text: g.title })),
+          el("p", { class: "hint", text: "Rarely needed. Change these only if you know you need to." }), ...body)));
+      } else {
+        cards.append(el("section", { id: "set-" + g.key }, el("h2", { text: g.title }), ...body));
+      }
+    }
+    const back = el("button", { type: "button", text: "← Back to control panel", onclick: () => show(false) });
+    const top = el("div", { class: "set-top" }, back, el("h2", { text: "Settings" }),
+      el("p", { class: "hint", text: "Saved to config.toml. Tagged settings take effect after a restart." }));
+    const bar = el("div", { class: "set-bar", id: "set-bar" });
+    view.replaceChildren(top, el("div", { class: "set-layout" }, nav, cards), bar);
+    for (const [key] of fields) paintField(key, true);
+    paintBar();
+  }
+
+  function fieldBox(s) {
+    const tag = el("span", { class: "tag" });
+    const err = el("div", { class: "err", hidden: true });
+    const warn = el("div", { class: "warn", hidden: true });
+    const c = control(s, () => onChange(s.key));
+    const box = el("div", { class: "field", "data-key": s.key },
+      el("div", { class: "lbl" }, el("div", { text: s.label }), tag),
+      el("div", { class: "ctl" }, c.el, el("div", { class: "help", text: s.help }), warn, err));
+    fields.set(s.key, { setting: s, box, control: c, tag, err, warn });
+    return box;
+  }
+
+  function onChange(key) {
+    const f = fields.get(key);
+    const v = f.control.get();
+    if (v === undefined || same(v, values[key])) touched.delete(key); else touched.set(key, v);
+    delete errors[key];
+    if (barKind !== "bad") { barMsg = ""; barKind = ""; }
+    paintField(key, false);
+    paintBar();
+  }
+
+  function paintField(key, withValue) {
+    const f = fields.get(key), s = f.setting;
+    if (withValue && !touched.has(key)) f.control.set(values[key]);
+    const waiting = pending.has(key);
+    f.tag.textContent = waiting ? "saved, waiting for restart" : s.live ? "" : "applies after restart";
+    f.tag.className = "tag" + (waiting ? " waiting" : "");
+    f.tag.hidden = !f.tag.textContent;
+    f.err.textContent = errors[key] || ""; f.err.hidden = !errors[key];
+    f.box.classList.toggle("bad", !!errors[key]);
+    f.box.classList.toggle("touched", touched.has(key));
+    if (key === "server.host") {
+      const host = String(touched.has(key) ? touched.get(key) : values[key] || "").trim();
+      f.warn.hidden = !["0.0.0.0", "::", ""].includes(host);
+      f.warn.textContent = "Other devices on your network can then open TwoFace with the access token.";
+    }
+    for (const input of f.box.querySelectorAll("input, select, textarea, button")) input.disabled = !canEdit;
+  }
+
+  function paintBar() {
+    const bar = $("set-bar");
+    if (!bar) return;
+    if (!canEdit) {
+      bar.replaceChildren(el("span", { class: "msg", text: "Change settings on the PC running TwoFace." }));
+      return;
+    }
+    const n = touched.size;
+    const msg = barMsg || (n ? `You have unsaved changes (${n}).` : pending.size
+      ? `${pending.size} saved setting${pending.size > 1 ? "s wait" : " waits"} for a restart.` : "No unsaved changes.");
+    const kind = barMsg ? barKind : n ? "dirty" : "";
+    const save = el("button", { type: "button", class: "primary", text: "Save", disabled: !n,
+                                onclick: () => submit("settings_save") });
+    const restart = el("button", { type: "button", text: "Save & restart", disabled: !n && !pending.size,
+                                   title: "Saves, then TwoFace restarts itself: chat is gone for a few seconds",
+                                   onclick: () => submit("settings_restart") });
+    bar.replaceChildren(el("span", { class: "msg " + kind, text: msg }), save, restart);
+  }
+
+  function submit(type) {
+    barMsg = type === "settings_restart" ? "Saving, then restarting..." : "Saving...";
+    barKind = "";
+    paintBar();
+    T.send({ type, values: Object.fromEntries(touched) });
+  }
+
+  function show(on) {
+    if (!on && touched.size && !confirm("You have unsaved changes. Leave without saving?")) return;
+    if (!on && touched.size) { touched.clear(); errors = {}; barMsg = ""; for (const [k] of fields) paintField(k, true); paintBar(); }
+    view.hidden = !on; main.hidden = on;
+    openBtn.classList.toggle("on", on);
+    openBtn.textContent = on ? "Close settings" : "Settings";
+    window.scrollTo(0, 0);
+  }
+  openBtn.onclick = () => show(view.hidden);
+
+  // ---- messages from TwoFace ----
+  T.on("hello", (ev) => {
+    const banner = $("restart-banner");
+    if (!banner.hidden || T.restarting) {
+      banner.hidden = true; T.restarting = false;
+      barMsg = "Restarted with your new settings."; barKind = "ok";
+    }
+    const s = ev.settings;
+    if (!s) { openBtn.hidden = true; return; }
+    moodsAbout = ev.moods || {}; categories = ev.categories || [];
+    values = s.values; pending = new Set(s.pending_restart); canEdit = s.can_edit; mics = s.mics || [];
+    if (!fields.size || !touched.size || !same(schema, s.schema)) {
+      schema = s.schema; groups = s.groups;
+      if (!touched.size) errors = {};
+      build();
+    } else {
+      for (const [k] of fields) paintField(k, true);
+      paintBar();
+    }
+  });
+
+  T.on("settings", (ev) => {
+    values = ev.values; pending = new Set(ev.pending_restart);
+    for (const [k] of fields) paintField(k, true);  // only fields you haven't touched take the new value
+    paintBar();
+  });
+
+  T.on("settings_result", (ev) => {
+    if (ev.ok) {
+      for (const k of [...ev.applied, ...ev.restart]) touched.delete(k);
+      errors = {};
+      const parts = [];
+      if (ev.applied.length) parts.push(`Applied now: ${ev.applied.length}.`);
+      if (ev.restart.length) parts.push(`Waiting for a restart: ${ev.restart.length}.`);
+      barMsg = "Saved. " + parts.join(" "); barKind = "ok";
+    } else {
+      errors = ev.errors || {};
+      barMsg = ev.message || "Couldn't save."; barKind = "bad";
+      const first = Object.keys(errors).find((k) => fields.has(k));
+      if (first) {
+        const box = fields.get(first).box, det = box.closest("details");
+        if (det) det.open = true;
+        box.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+    for (const [k] of fields) paintField(k, false);
+    paintBar();
+  });
+
+  T.on("restarting", (ev) => {
+    T.restarting = true;
+    touched.clear();
+    barMsg = "Restarting..."; barKind = "";
+    paintBar();
+    const banner = $("restart-banner");
+    banner.hidden = false;
+    if (ev.new_port) {
+      banner.textContent = `TwoFace moved to port ${ev.new_port}. Update the overlay and dock URLs in OBS ` +
+        "(Add to OBS shows the new ones). Restarting TwoFace with your new settings...";
+      setTimeout(() => {
+        location.href = `${location.protocol}//${location.hostname}:${ev.new_port}${location.pathname}${location.search}`;
+      }, 2000);
+    } else {
+      banner.textContent = "Restarting TwoFace with your new settings...";
+    }
+  });
+})();

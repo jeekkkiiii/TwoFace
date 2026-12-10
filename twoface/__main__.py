@@ -218,6 +218,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> int | None | boo
         if hasattr(brain, "close"):
             brain.close()  # a Claude Code waiting for the next batch
         logging.getLogger().removeHandler(panel_log)
+        await hub.close_all()  # the web server waits for open connections when it stops
         await runner.cleanup()
     return False
 

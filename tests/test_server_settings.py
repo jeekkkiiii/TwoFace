@@ -16,12 +16,13 @@ class StubDirector:
         self.speed, self.category, self.moods = "normal", "", []
         self.last_shot = None
         self.refreshes = 0
+        self.pushes = 0
 
     def status(self):
         return {"type": "status"}
 
     async def push_status(self):
-        pass
+        self.pushes += 1
 
     def set_moods(self, moods):
         self.moods = moods
@@ -194,3 +195,13 @@ def test_mic_names_without_sounddevice(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", no_sd)
     assert voice.mic_names() == []
+
+
+async def test_save_refreshes_quick_buttons(app_client):
+    # The quick speed/mood buttons show the director's status: saving in Settings must push it at once.
+    client, _, _, director, _ = app_client
+    ws = await panel(client)
+    await first_of_type(ws, "hello")
+    await ws.send_json({"type": "settings_save", "values": {"chat.speed": "busy"}})
+    await first_of_type(ws, "settings")
+    assert director.pushes == 1
