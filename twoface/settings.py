@@ -412,4 +412,5 @@ class QuickSaver:
         try:
             config.save(self.cfg_path, changes)
         except config.SaveError as e:
+            self.waiting = {**changes, **self.waiting}  # tried again with the next change, or when TwoFace stops
             log.warning("Couldn't remember your chat settings: %s", e)

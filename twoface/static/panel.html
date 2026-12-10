@@ -315,6 +315,12 @@
   window.TwoFace = {
     send, restarting: false,
     on(type, fn) { (handlers[type] ||= []).push(fn); if (latest[type]) fn(latest[type]); },
+    emit(ev) {
+      latest[ev.type] = ev;
+      for (const fn of handlers[ev.type] || []) {
+        try { fn(ev); } catch (err) { console.error(err); }
+      }
+    },
   };
   const time = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -512,19 +518,14 @@
     ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=panel" + (appWindow ? "&app=1&win=" + win : ""));
     ws.onopen = () => { $("conn").textContent = "connected"; $("chat").replaceChildren(); };
     ws.onclose = () => {
-      $("conn").textContent = window.TwoFace.restarting ? "restarting..."
+      $("conn").textContent = window.TwoFace.restarting === true ? "restarting..."
         : appWindow ? "TwoFace has stopped. Start it again from the TwoFace icon on your desktop."
                     : "disconnected: is TwoFace still running?";
       setTimeout(connect, 1500);
     };
     ws.onmessage = (e) => {
       const ev = JSON.parse(e.data);
-      if (["hello", "settings", "settings_result", "restarting"].includes(ev.type)) {
-        latest[ev.type] = ev;
-        for (const fn of handlers[ev.type] || []) {
-          try { fn(ev); } catch (err) { console.error(err); }
-        }
-      }
+      if (["hello", "settings", "settings_result", "restarting"].includes(ev.type)) window.TwoFace.emit(ev);
       if (ev.type === "chat") {
         appendLine($("chat"), [span("t", time(ev.t)), span("n", ev.name, ev.color), document.createTextNode(": "),
                                withEmotes(ev.text)], 200);

@@ -294,7 +294,8 @@
   T.on("hello", (ev) => {
     const banner = $("restart-banner");
     if (!banner.hidden || T.restarting) {
-      banner.hidden = true; T.restarting = false;
+      clearTimeout(gaveUp);
+      banner.hidden = true; banner.classList.remove("failed"); T.restarting = false;
       barMsg = "Restarted with your new settings."; barKind = "ok";
     }
     const s = ev.settings;
@@ -339,8 +340,21 @@
     paintBar();
   });
 
+  T.restartTimeout = 45000;
+  let gaveUp = null;
   T.on("restarting", (ev) => {
     T.restarting = true;
+    clearTimeout(gaveUp);
+    gaveUp = setTimeout(() => {  // it never came back: say so, instead of "Restarting..." forever
+      if (!T.restarting) return;
+      T.restarting = "failed";
+      const banner = $("restart-banner");
+      banner.textContent = "TwoFace didn't come back after restarting. Start it again from the TwoFace icon on " +
+        "your desktop. What went wrong is in twoface.log, in the TwoFace folder.";
+      banner.classList.add("failed");
+      barMsg = "TwoFace didn't come back after restarting."; barKind = "bad";
+      paintBar();
+    }, T.restartTimeout);
     touched.clear();
     barMsg = "Restarting..."; barKind = "";
     paintBar();

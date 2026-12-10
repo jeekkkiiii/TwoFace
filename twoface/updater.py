@@ -20,7 +20,7 @@ import tempfile
 import threading
 import urllib.request
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .config import ROOT
 
@@ -254,7 +254,12 @@ def restart(reason: str = "update", drop_port: bool = False) -> None:
     env = restart_env(reason)
     args = [sys.executable, "-m", "twoface", *restart_args(sys.argv[1:], drop_port)]
     if sys.platform == "win32":
-        # Windows can't swap the running program: run the new one and wait, so a terminal window stays with it.
+        # Windows can't swap the running program. Started from the desktop icon (no terminal), the new one just
+        # takes over: waiting would leave every old TwoFace behind, still holding its memory.
+        if PureWindowsPath(sys.executable).name.lower() == "pythonw.exe":
+            subprocess.Popen(args, cwd=ROOT, env=env)
+            sys.exit(0)
+        # In a terminal: run the new one and wait, so the terminal window stays with it.
         sys.exit(subprocess.call(args, cwd=ROOT, env=env))
     os.chdir(ROOT)
     os.execve(sys.executable, args, env)

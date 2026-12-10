@@ -287,11 +287,15 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             await reply(ws, {**result, "message": NOT_HERE})
             return False
         clean, errors = settings.validate(values, local)
+        if "server.host" in clean and clean["server.host"] != str(cfg.server.host) and not port_free(clean["server.host"], 0):
+            errors["server.host"] = "TwoFace can't listen on that address: it isn't one of this PC's."
         if errors:
             await reply(ws, {**result, "errors": errors, "message": "Some settings need fixing, so nothing was saved."})
             return False
+        saver.flush()  # a quick-button change still waiting goes first, so it can't overwrite this save
         try:
-            config_mod.save(cfg_path, clean)
+            # What you're streaming is kept in twoface_state.json (as the picker does), not in config.toml.
+            config_mod.save(cfg_path, {k: v for k, v in clean.items() if k != "streamer.category"})
         except config_mod.SaveError as e:
             await reply(ws, {**result, "message": str(e)})
             return False
@@ -319,7 +323,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             def after(key):
                 return clean.get(key, hub.saved_for_restart.get(key, settings.current(cfg, key)))
             port, host = after("server.port"), str(after("server.host"))
-            if port != int(cfg.server.port) and not port_free(host, port):
+            moved = port != int(cfg.server.port) or host != str(cfg.server.host)
+            if moved and not port_free(host, port):
                 await reply(ws, {**result, "message": f"Port {port} is in use by another program: pick another one."})
                 return
         if values and not await save_settings(values, ws, local):

@@ -12,6 +12,8 @@
   content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%;
   border: 2px solid var(--purple); border-top-color: transparent; animation: spin .8s linear infinite;
 }
+#restart-banner.failed { background: rgba(239, 90, 90, .14); border-color: rgba(239, 90, 90, .55); }
+#restart-banner.failed::before { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 #settings-view { padding: 16px 20px 96px; }

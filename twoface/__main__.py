@@ -12,6 +12,7 @@ import asyncio
 import logging
 import os
 import time
+from dataclasses import dataclass
 
 from aiohttp import web
 
@@ -38,6 +39,12 @@ def app_url(cfg) -> str:
 
 class CantStart(Exception):
     pass
+
+
+@dataclass
+class Restart:
+    """amain's answer after Save & restart: TwoFace starts again with the new settings."""
+    new_port: int | None  # the port changed in Settings (an old --port mustn't override it), or None
 
 
 def parse_args(argv=None):
@@ -82,9 +89,8 @@ def lower_priority() -> None:
         log.warning("Couldn't lower TwoFace's priority (%s).", e)
 
 
-async def amain(args, cfg, cfg_path, windowed: bool = False) -> int | None | bool:
-    """Runs TwoFace until it's stopped. Returns False normally; after Save & restart, the new port (None if it
-    didn't change) for main() to restart with."""
+async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
+    """Runs TwoFace until it's stopped. Returns a Restart after Save & restart, else None."""
     roster = build_roster(int(cfg.viewers.count), int(cfg.viewers.seed), cfg.viewers.regulars)
     emotes = EmoteStore()
     connection = str(cfg.claude.connection).lower()
@@ -207,7 +213,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> int | None | boo
                 raise t.exception()
         if restart_wait in done:
             await asyncio.sleep(0.3)  # let the "Restarting..." message reach the control panel
-            return hub.restart_new_port
+            return Restart(new_port=hub.restart_new_port)
     finally:
         for t in tasks + ([closing] if closing else []):
             t.cancel()
@@ -220,7 +226,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> int | None | boo
         logging.getLogger().removeHandler(panel_log)
         await hub.close_all()  # the web server waits for open connections when it stops
         await runner.cleanup()
-    return False
+    return None
 
 
 def main(argv=None) -> None:
@@ -268,8 +274,8 @@ def main(argv=None) -> None:
         return
     try:
         result = asyncio.run(amain(args, cfg, cfg_path, windowed))
-        if result is not False:
-            updater.restart("settings", drop_port=result is not None)  # Save & restart
+        if isinstance(result, Restart):
+            updater.restart("settings", drop_port=result.new_port is not None)  # Save & restart
     except KeyboardInterrupt:
         print("\nBye! TwoFace stopped.")
     except CantStart as e:
