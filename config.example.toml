@@ -1,5 +1,6 @@
 # TwoFace settings.
-# On first launch this file is copied to config.toml. Edit config.toml, then restart.
+# On first launch this file is copied to config.toml. Change these in the control panel's Settings,
+# or edit config.toml and restart.
 
 [streamer]
 # Your name as chat should call you (leave blank and chat will just say "streamer"/"you").

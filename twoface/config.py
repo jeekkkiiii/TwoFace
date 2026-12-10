@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import copy
+import os
 import shutil
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+
+import tomlkit
+from tomlkit.exceptions import ParseError
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / "config.example.toml"
@@ -100,3 +104,55 @@ def load(path: str | None = None) -> tuple[SimpleNamespace, Path]:
     cfg = _to_ns(merged)
     cfg.viewers.regulars = regulars
     return cfg, cfg_path
+
+
+class SaveError(Exception):
+    """Settings couldn't be saved. The message is for the streamer."""
+
+
+def _toml_value(key: str, value: Any):
+    if key == "viewers.regulars":
+        arr = tomlkit.array()
+        for reg in value:
+            table = tomlkit.inline_table()
+            table.update(reg)
+            arr.append(table)
+        return arr.multiline(bool(value))
+    return value
+
+
+def save(cfg_path: Path, changes: dict[str, Any]) -> None:
+    """Write changed settings ("chat.speed": "busy") into config.toml, keeping its comments and layout.
+    A missing table or key is added at the end of its table. Nothing is written if the file can't be read."""
+    cfg_path = Path(cfg_path)
+    try:
+        text = cfg_path.read_text("utf-8") if cfg_path.exists() else ""
+    except OSError as e:
+        raise SaveError(f"Couldn't read {cfg_path.name} ({e.strerror}), so nothing was saved.") from e
+    try:
+        doc = tomlkit.parse(text)
+    except ParseError as e:
+        raise SaveError(f"{cfg_path.name} has a mistake (line {e.line}), so nothing was saved: "
+                        "fix it or remove that line.") from e
+    for dotted, value in changes.items():
+        table_name, key = dotted.split(".", 1)
+        if table_name not in doc:
+            doc.add(table_name, tomlkit.table())
+        table = doc[table_name]
+        table[key] = _toml_value(dotted, value)
+        if dotted == "chat.mood" and "tone" in table:
+            del table["tone"]  # the setting from before moods existed: it would come back otherwise
+    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
+    try:
+        tmp.write_text(tomlkit.dumps(doc), "utf-8")
+        try:  # it may hold your API key and OBS password: readable by you only (no effect on Windows)
+            tmp.chmod(0o600)
+        except OSError:
+            pass
+        os.replace(tmp, cfg_path)
+    except OSError as e:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise SaveError(f"Couldn't save {cfg_path.name} ({e.strerror}).") from e
