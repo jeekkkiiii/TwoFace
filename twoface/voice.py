@@ -49,6 +49,16 @@ def list_mics() -> str:
     return "Microphones:\n" + "\n".join(lines) if lines else "No microphones found."
 
 
+def mic_names() -> list[str]:
+    """The microphones TwoFace can hear, for the Settings page. Empty if they can't be listed."""
+    try:
+        import sounddevice as sd
+
+        return list(dict.fromkeys(str(d["name"]) for d in sd.query_devices() if d.get("max_input_channels", 0) > 0))
+    except Exception:
+        return []
+
+
 def language_code(cfg) -> str | None:
     """The language Whisper listens for, or None to work it out for every sentence (voice.language = "auto")."""
     lang = str(getattr(cfg.voice, "language", "auto") or "auto").strip().lower()

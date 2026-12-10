@@ -14,19 +14,28 @@ from urllib.parse import urlparse
 
 from aiohttp import WSMsgType, web
 
-from . import categories, updater
+from . import categories, settings, updater
+from . import config as config_mod
 from . import emotes as emotes_mod
 from .moods import MOODS, parse_moods
 
 log = logging.getLogger("twoface.server")
 STATIC = Path(__file__).resolve().parent / "static"
 LOCAL_NAMES = ("localhost", "127.0.0.1", "::1")
+LOOPBACK = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+NOT_HERE = "Settings can only be changed on the PC running TwoFace."
 TOKEN_FILE = Path(__file__).resolve().parent.parent / "access_token.txt"
 
 
 def exposed(cfg) -> bool:
     """True when TwoFace listens on every network interface, not just this PC."""
     return str(cfg.server.host) in ("0.0.0.0", "::", "")
+
+
+def is_local(request: web.Request) -> bool:
+    """True when the page was opened on the PC running TwoFace: only then can Settings be changed."""
+    hostname = request.host.rsplit(":", 1)[0].strip("[]").lower()
+    return (request.remote or "") in LOOPBACK and hostname in LOCAL_NAMES
 
 
 def access_token(cfg) -> str:
@@ -63,6 +72,13 @@ class Hub:
         self.closing: set[str] = set()   # windows that said they're closing (not just reloading)
         self.last_window = ""            # the last window to disconnect
         self.window_closed_at: float | None = None  # when the last window was closed
+        # Settings saved in this session that only take effect after a restart: key -> the saved value.
+        self.saved_for_restart: dict[str, object] = {}
+        self.saver = None  # settings.QuickSaver, set by make_app
+
+    @property
+    def pending_restart(self) -> set[str]:
+        return set(self.saved_for_restart)
 
     def window_gone(self, win: str) -> None:
         """TwoFace stops shortly after its last window is closed. Both the window's goodbye and its
@@ -90,8 +106,11 @@ class Hub:
             await self._send(self.docks, event)
 
 
-def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) -> web.Application:
+def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
+             cfg_path: Path | None = None) -> web.Application:
     token = access_token(cfg)
+    saver = settings.QuickSaver(cfg_path)
+    hub.saver = saver  # flushed when TwoFace stops, so a quick-button change is never lost
     local_only = not exposed(cfg)
     allowed_hosts = set(LOCAL_NAMES) | {str(cfg.server.host).lower()}
 
@@ -150,6 +169,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) ->
     async def ws_handler(request: web.Request):
         # The guard middleware has already checked Host, Origin and the access token.
         role = request.query.get("role", "overlay")
+        local = is_local(request)
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         d = director_ref["director"]
@@ -179,6 +199,14 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) ->
                 "log": list(hub.log),
                 "token": token,  # this panel already proved it has it: for the OBS link it shows
                 "version": updater.installed(),
+                "settings": {
+                    "groups": [{"key": key, "title": title} for key, title in settings.GROUPS],
+                    "schema": settings.public_schema(),
+                    "values": settings_values(),
+                    "pending_restart": sorted(hub.pending_restart),
+                    "can_edit": local and cfg_path is not None,
+                    "mics": await asyncio.to_thread(_mics),
+                },
             }))
             await ws.send_str(json.dumps(d.status()))
         elif role == "dock":
@@ -193,7 +221,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) ->
                     continue
                 if not isinstance(cmd, dict):
                     continue
-                await handle_command(cmd)
+                await handle_command(cmd, ws, local)
         finally:
             group.discard(ws)
             if win:
@@ -211,9 +239,62 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) ->
             hub.window_gone(win)
         return web.Response(status=204)
 
-    async def handle_command(cmd: dict) -> None:
+    def settings_values() -> dict:
+        """What the Settings page shows: what's in use, or what was saved for after the restart."""
+        values = settings.values(cfg, director_ref["director"].category)
+        for key, value in hub.saved_for_restart.items():
+            values[key] = {"set": bool(value)} if settings.BY_KEY[key].kind == "secret" else value
+        return values
+
+    async def settings_changed() -> None:
+        await hub.to_panels({"type": "settings", "values": settings_values(),
+                             "pending_restart": sorted(hub.pending_restart)})
+
+    async def reply(ws, event: dict) -> None:
+        try:
+            await ws.send_str(json.dumps(event))
+        except Exception:
+            pass
+
+    async def save_settings(values, ws, local: bool) -> bool:
+        """The Settings page's Save: check everything, write config.toml, use what can be used now."""
+        result = {"type": "settings_result", "ok": False, "errors": {}, "message": "", "applied": [], "restart": []}
+        if not local or cfg_path is None:
+            await reply(ws, {**result, "message": NOT_HERE})
+            return False
+        clean, errors = settings.validate(values, local)
+        if errors:
+            await reply(ws, {**result, "errors": errors, "message": "Some settings need fixing, so nothing was saved."})
+            return False
+        try:
+            config_mod.save(cfg_path, clean)
+        except config_mod.SaveError as e:
+            await reply(ws, {**result, "message": str(e)})
+            return False
+        now, later = settings.apply(cfg, director_ref["director"], clean)
+        for key in later:
+            if clean[key] == settings.current(cfg, key):
+                hub.saved_for_restart.pop(key, None)  # set back to what's running: nothing to wait for
+            else:
+                hub.saved_for_restart[key] = clean[key]
+        if now or later:
+            log.info("Settings saved%s.", f" ({len(later)} after a restart)" if later else "")
+        await reply(ws, {**result, "ok": True, "applied": now, "restart": later})
+        await settings_changed()
+        return True
+
+    def quick(clean: dict, save: bool = True) -> None:
+        """A quick button on the control panel: use it now and remember it for next time."""
+        settings.apply(cfg, director_ref["director"], clean)
+        if save:
+            saver.queue(clean)
+
+    async def handle_command(cmd: dict, ws=None, local: bool = False) -> None:
         d = director_ref["director"]
         kind = cmd.get("type")
+        if kind == "settings_save":
+            await save_settings(cmd.get("values"), ws, local)
+            return
         if kind in ("speech", "say"):
             await d.on_speech(str(cmd.get("text", ""))[:500])
         elif kind == "pause":
@@ -225,24 +306,31 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None) ->
         elif kind == "clear":
             await d.clear_chat()
         elif kind == "speed" and cmd.get("value") in ("quiet", "normal", "busy"):
-            d.speed = cmd["value"]
+            quick({"chat.speed": cmd["value"]})
         elif kind == "mood" and isinstance(cmd.get("value"), (list, str)):
-            d.set_moods(parse_moods(cmd["value"]))
+            quick({"chat.mood": parse_moods(cmd["value"])})
         elif kind == "glaze" and isinstance(cmd.get("value"), bool):
-            d.set_glaze(cmd["value"])
+            quick({"chat.glaze": cmd["value"]})
         elif kind == "emote_only" and isinstance(cmd.get("value"), bool):
-            d.set_emote_only(cmd["value"])
+            quick({"chat.emote_only": cmd["value"]})
         elif kind == "category" and isinstance(cmd.get("value"), str):
-            d.set_category(cmd["value"])
+            quick({"streamer.category": categories.clean(cmd["value"])}, save=False)  # kept in twoface_state.json
         elif kind == "emotes_download" and emotes is not None and not emotes.busy:
             task = asyncio.ensure_future(emotes.download())
             background.add(task)
             task.add_done_callback(background.discard)
         elif kind == "emote_delete" and emotes is not None and isinstance(cmd.get("name"), str):
             await emotes.remove(cmd["name"])
+        if kind in ("speed", "mood", "glaze", "emote_only", "category"):
+            await settings_changed()
         await d.push_status()
 
     background: set[asyncio.Task] = set()  # emote downloads, kept alive until they finish
+
+    def _mics() -> list[str]:
+        from .voice import mic_names
+
+        return mic_names()
 
     def emotes_event() -> dict:
         return {"type": "emotes", "emotes": emotes.public(), "busy": emotes.busy, "progress": emotes.progress}

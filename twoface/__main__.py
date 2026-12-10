@@ -102,7 +102,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
     director_ref = {"director": director}
     voice_ref: dict = {}
 
-    app = make_app(cfg, hub, director_ref, voice_ref, emotes)
+    app = make_app(cfg, hub, director_ref, voice_ref, emotes, cfg_path=cfg_path)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     host, port = str(cfg.server.host), int(cfg.server.port)
@@ -192,6 +192,8 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> None:
             t.cancel()
         if "listener" in voice_ref:
             voice_ref["listener"].stop()
+        if hub.saver is not None:
+            hub.saver.flush()  # a quick-button change still waiting to be saved
         if hasattr(brain, "close"):
             brain.close()  # a Claude Code waiting for the next batch
         logging.getLogger().removeHandler(panel_log)

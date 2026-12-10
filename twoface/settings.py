@@ -3,9 +3,11 @@ and every value it sends back is checked against it before anything is saved or 
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
 from .moods import MOODS
@@ -204,6 +206,11 @@ def public_schema() -> list[dict]:
     return [{**asdict(s), "choices": list(s.choices)} for s in SETTINGS]
 
 
+def current(cfg, key: str) -> Any:
+    """The value TwoFace is using now."""
+    return _get(cfg, key)
+
+
 def _get(cfg, key: str) -> Any:
     table, name = key.split(".", 1)
     return getattr(getattr(cfg, table), name)
@@ -373,3 +380,36 @@ def apply(cfg, director, clean: dict[str, Any]) -> tuple[list[str], list[str]]:
     if PROMPT_KEYS & set(now):
         director.refresh_prompt()
     return sorted(now), sorted(later)
+
+
+class QuickSaver:
+    """Saves the control panel's quick buttons (speed, mood, glaze, emote only) to config.toml. Clicks come in
+    bursts, so it writes once they stop for `delay` seconds. flush() writes anything still waiting."""
+
+    def __init__(self, cfg_path: Path | None, delay: float = 1.0):
+        self.cfg_path = cfg_path
+        self.delay = delay
+        self.waiting: dict[str, Any] = {}
+        self._timer: asyncio.TimerHandle | None = None
+
+    def queue(self, changes: dict[str, Any]) -> None:
+        if self.cfg_path is None or not changes:
+            return
+        self.waiting.update(changes)
+        if self._timer is not None:
+            self._timer.cancel()
+        self._timer = asyncio.get_running_loop().call_later(self.delay, self.flush)
+
+    def flush(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        if not self.waiting or self.cfg_path is None:
+            return
+        from . import config
+
+        changes, self.waiting = self.waiting, {}
+        try:
+            config.save(self.cfg_path, changes)
+        except config.SaveError as e:
+            log.warning("Couldn't remember your chat settings: %s", e)
