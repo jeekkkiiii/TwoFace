@@ -308,7 +308,8 @@
   $("dock-url").textContent = dockUrl;
   $("dock-copy").onclick = () => navigator.clipboard.writeText(dockUrl).then(() => { $("dock-copy").textContent = "Copied"; setTimeout(() => $("dock-copy").textContent = "Copy", 1500); });
 
-  const send = (obj) => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
+  // true if it was sent, false if TwoFace isn't connected
+  const send = (obj) => { if (!ws || ws.readyState !== 1) return false; ws.send(JSON.stringify(obj)); return true; };
   // For the Settings page (settings.js): send commands, and hear about messages from TwoFace. A handler
   // registered after a message already arrived gets the latest one straight away.
   const handlers = {}, latest = {};

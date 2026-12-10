@@ -10,9 +10,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import tomlkit
-from tomlkit.exceptions import ParseError
-
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / "config.example.toml"
 
@@ -110,7 +107,7 @@ class SaveError(Exception):
     """Settings couldn't be saved. The message is for the streamer."""
 
 
-def _toml_value(key: str, value: Any):
+def _toml_value(tomlkit, key: str, value: Any):
     if key == "viewers.regulars":
         arr = tomlkit.array()
         for reg in value:
@@ -125,6 +122,12 @@ def save(cfg_path: Path, changes: dict[str, Any]) -> None:
     """Write changed settings ("chat.speed": "busy") into config.toml, keeping its comments and layout.
     A missing table or key is added at the end of its table. Nothing is written if the file can't be read."""
     cfg_path = Path(cfg_path)
+    try:  # imported here: an install from before Settings existed may not have it, and must still start
+        import tomlkit
+        from tomlkit.exceptions import ParseError
+    except ImportError as e:
+        raise SaveError("Settings can't be saved yet: TwoFace needs one more thing installed. Close TwoFace "
+                        "and start it once with start.bat (Windows) or start.sh (Mac, Linux).") from e
     try:
         text = cfg_path.read_text("utf-8") if cfg_path.exists() else ""
     except OSError as e:
@@ -139,12 +142,24 @@ def save(cfg_path: Path, changes: dict[str, Any]) -> None:
         if table_name not in doc:
             doc.add(table_name, tomlkit.table())
         table = doc[table_name]
-        table[key] = _toml_value(dotted, value)
+        if not isinstance(table, dict):  # say "chat = 5" where a [chat] section belongs
+            raise SaveError(f"In {cfg_path.name}, {table_name} should be a section ([{table_name}]) but it's set "
+                            f"to a single value, so nothing was saved: fix it or remove that line.")
+        try:
+            table[key] = _toml_value(tomlkit, dotted, value)
+        except (TypeError, ValueError) as e:
+            raise SaveError(f"Couldn't save {dotted} into {cfg_path.name}: the file isn't laid out as TwoFace "
+                            "expects, so nothing was saved.") from e
         if dotted == "chat.mood" and "tone" in table:
             del table["tone"]  # the setting from before moods existed: it would come back otherwise
+    dumped = tomlkit.dumps(doc)
+    try:  # never replace a file TwoFace could read with one it can't
+        tomllib.loads(dumped)
+    except tomllib.TOMLDecodeError as e:
+        raise SaveError(f"Saving would have broken {cfg_path.name}, so nothing was saved.") from e
     tmp = cfg_path.with_name(cfg_path.name + ".tmp")
     try:
-        tmp.write_text(tomlkit.dumps(doc), "utf-8")
+        tmp.write_text(dumped, "utf-8")
         try:  # it may hold your API key and OBS password: readable by you only (no effect on Windows)
             tmp.chmod(0o600)
         except OSError:

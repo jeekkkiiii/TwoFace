@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -83,8 +84,19 @@ def tell(message: str, windowed: bool) -> None:
 
 
 def write_to_log_file() -> None:
-    """Started from the desktop icon there's no terminal: what it would show goes to twoface.log."""
-    f = open(LOG_FILE, "w", encoding="utf-8", errors="replace", buffering=1)
+    """Started from the desktop icon there's no terminal: what it would show goes to twoface.log.
+    The previous run's log is kept as twoface.log.1, so a restart (Settings or an update) doesn't wipe it."""
+    mode = "w"
+    for _ in range(10):  # Windows: the TwoFace this one replaces may still have it open for a moment
+        try:
+            if LOG_FILE.exists():
+                os.replace(LOG_FILE, LOG_FILE.with_name(LOG_FILE.name + ".1"))
+            break
+        except OSError:
+            time.sleep(0.3)
+    else:
+        mode = "a"  # still can't: add to it rather than wipe it
+    f = open(LOG_FILE, mode, encoding="utf-8", errors="replace", buffering=1)
     sys.stdout = sys.stderr = f
 
 

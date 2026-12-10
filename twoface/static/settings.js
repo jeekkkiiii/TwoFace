@@ -100,7 +100,7 @@
         return selectWithOther(s, [["", "Not set: chat goes by the screen"], ...byGroup.entries()], "Another game...", changed);
       }
       case "secret": {
-        const input = el("input", { type: "password", maxlength: s.maxlen, autocomplete: "off", "aria-label": s.label });
+        const input = el("input", { type: "password", maxlength: s.maxlen, autocomplete: "new-password", "aria-label": s.label });
         let isSet = false, clear = false;
         const note = el("span", { class: "help" });
         const clearBtn = el("button", { type: "button", class: "linkish", text: "Clear" });
@@ -230,8 +230,10 @@
     const f = fields.get(key);
     const v = f.control.get();
     if (v === undefined || same(v, values[key])) touched.delete(key); else touched.set(key, v);
+    const wasFlagged = key in errors;
     delete errors[key];
-    if (barKind !== "bad") { barMsg = ""; barKind = ""; }
+    // A red message stays until the last setting it flagged is fixed (or, if it flagged none, until the next save).
+    if (barKind !== "bad" || (wasFlagged && !Object.keys(errors).length)) { barMsg = ""; barKind = ""; }
     paintField(key, false);
     paintBar();
   }
@@ -276,8 +278,10 @@
   function submit(type) {
     barMsg = type === "settings_restart" ? "Saving, then restarting..." : "Saving...";
     barKind = "";
+    if (!T.send({ type, values: Object.fromEntries(touched) })) {
+      barMsg = "Not connected to TwoFace"; barKind = "bad";
+    }
     paintBar();
-    T.send({ type, values: Object.fromEntries(touched) });
   }
 
   function show(on) {
@@ -363,9 +367,12 @@
     if (ev.new_port) {
       banner.textContent = `TwoFace moved to port ${ev.new_port}. Update the overlay and dock URLs in OBS ` +
         "(Add to OBS shows the new ones). Restarting TwoFace with your new settings...";
-      setTimeout(() => {
-        location.href = `${location.protocol}//${location.hostname}:${ev.new_port}${location.pathname}${location.search}`;
-      }, 2000);
+      // Go there once TwoFace answers at the new address: going too soon lands on the browser's error page.
+      const origin = `${location.protocol}//${location.hostname}:${ev.new_port}`;
+      const poll = () => fetch(origin + "/static/logo.svg", { mode: "no-cors", cache: "no-store" })
+        .then(() => { location.href = origin + location.pathname + location.search; })
+        .catch(() => setTimeout(poll, 700));
+      setTimeout(poll, 1000);
     } else {
       banner.textContent = "Restarting TwoFace with your new settings...";
     }
