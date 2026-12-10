@@ -341,3 +341,35 @@ def validate(changes: dict, local: bool) -> tuple[dict[str, Any], dict[str, str]
         except Invalid as e:
             errors[key] = str(e)
     return clean, errors
+
+
+# Set through the director, which keeps its own copy and restyles chat when they change.
+DIRECTOR_SETTERS = {
+    "chat.mood": "set_moods",
+    "chat.glaze": "set_glaze",
+    "chat.emote_only": "set_emote_only",
+    "streamer.category": "set_category",
+}
+PROMPT_KEYS = {"streamer.name", "streamer.description", "streamer.language", "streamer.camera"}
+
+
+def apply(cfg, director, clean: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Use checked settings now where TwoFace can. Returns (applied now, waiting for a restart), sorted.
+    Settings that need a restart are left alone in cfg: they're used when TwoFace starts again."""
+    now, later = [], []
+    for key, value in clean.items():
+        s = BY_KEY[key]
+        if not s.live:
+            later.append(key)
+            continue
+        now.append(key)
+        if key != "streamer.category":
+            table, name = key.split(".", 1)
+            setattr(getattr(cfg, table), name, value)
+        if key == "chat.speed":
+            director.speed = value
+        elif key in DIRECTOR_SETTERS:
+            getattr(director, DIRECTOR_SETTERS[key])(value)
+    if PROMPT_KEYS & set(now):
+        director.refresh_prompt()
+    return sorted(now), sorted(later)

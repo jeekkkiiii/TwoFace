@@ -473,8 +473,13 @@ class ClaudeBrain:
         key = str(cfg.claude.api_key or "").strip()
         # With no key in config, the SDK uses ANTHROPIC_API_KEY or an `ant auth login` profile.
         self.client = anthropic.AsyncAnthropic(api_key=key) if key else anthropic.AsyncAnthropic()
-        # Frozen once per session so the prompt cache can reuse it on every call.
-        self.system = [{"type": "text", "text": build_system_prompt(cfg, roster, self.emotes), "cache_control": {"type": "ephemeral"}}]
+        # Frozen (until you change your name or stream in Settings) so the prompt cache can reuse it on every call.
+        self.refresh_prompt(cfg)
+
+    def refresh_prompt(self, cfg) -> None:
+        """Rebuild chat's instructions: your name, stream description, language or webcam changed."""
+        self.system = [{"type": "text", "text": build_system_prompt(cfg, self.roster, self.emotes),
+                        "cache_control": {"type": "ephemeral"}}]
 
     async def generate(self, ctx: Context, on_message=None) -> Batch | None:
         content = user_content(self.cfg, ctx)
@@ -576,6 +581,9 @@ class DemoBrain:
         self.usage = Usage()
         self.status = "demo mode: canned messages, no AI" + (f" ({reason})" if reason else "")
         self.auth_failed = False
+
+    def refresh_prompt(self, cfg) -> None:
+        """Canned lines have no instructions to rewrite."""
 
     async def generate(self, ctx: Context) -> Batch | None:
         lo, hi = ctx.count

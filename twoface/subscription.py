@@ -117,6 +117,7 @@ class SubscriptionBrain:
         self.workdir = Path(tempfile.mkdtemp(prefix="twoface-"))
         self.prompt_file = self.workdir / "chat-prompt.txt"
         self.emotes = list(emotes)  # the emote names in the system prompt
+        self.roster = roster
         self.prompt_file.write_text(build_system_prompt(cfg, roster, self.emotes), encoding="utf-8")
 
         # Make sure the subscription login is what gets used: an API key in the environment would win over it.
@@ -271,6 +272,14 @@ class SubscriptionBrain:
                        f"(TwoFace stops at {self.stop_at:.0f}%)", resets)
         elif info.get("status") == "allowed_warning":
             self.next_check = min(self.next_check, time.time() + 30)  # getting close: look again soon
+
+    def refresh_prompt(self, cfg) -> None:
+        """Rewrite chat's instructions: your name, stream description, language or webcam changed. A Claude Code
+        waiting for the next batch already read the old ones, so it's closed and the next batch starts a new one."""
+        self.prompt_file.write_text(build_system_prompt(cfg, self.roster, self.emotes), encoding="utf-8")
+        if self._spare is not None:
+            self._discard(self._spare[0])
+            self._spare = None
 
     def _stop(self, reason: str, resets_at: float | None) -> None:
         if self._spare is not None:

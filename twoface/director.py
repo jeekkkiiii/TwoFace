@@ -190,6 +190,13 @@ class Director:
         self._hold_until = time.time() + 2.5
         self.trigger_now()
 
+    def refresh_prompt(self) -> None:
+        """Your name, stream description, language or webcam changed in Settings: chat's instructions are rewritten."""
+        for brain in (self.brain, self._filler):
+            refresh = getattr(brain, "refresh_prompt", None)
+            if refresh is not None:
+                refresh(self.cfg)
+
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
         if paused:
