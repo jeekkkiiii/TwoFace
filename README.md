@@ -270,7 +270,18 @@ Start TwoFace again. The control panel shows which model is listening and where 
 - **It doesn't say which language it heard.** With `voice.language = "auto"`, a short sentence can come out in the wrong language. If you speak one language, set it.
 - `voice.words` works the same as with Whisper.
 
-To compare, look at `twoface.log`: each line says how long it took to transcribe ("Heard (…, 1.2s to transcribe)"). If it's often more than about 2 seconds, or it gets your words wrong more than Whisper did, set `voice.engine = "whisper"` again.
+To compare, look at `twoface.log`: each line says how long it took to transcribe ("Heard (…, 1.2s to transcribe)"). If it's often more than about 2 seconds, or it gets your words wrong more than Whisper did, set `voice.engine = "whisper"` again. Or compare them side by side with `bench.bat` (next section).
+
+### Which speech-to-text model suits my PC?
+
+Double-click `bench.bat` (elsewhere: `.venv/bin/python -m twoface.bench`). It compares Whisper `small` (what TwoFace uses on the CPU now), Whisper `medium` and Qwen3-ASR on your voice and your PC, all on the CPU:
+
+1. **The first time, it records you for a minute.** Talk like you do on stream: quick reactions, longer sentences, the names of your games and friends. It's saved as `bench-recording.wav`, and every later run reuses it, so each model hears exactly the same words.
+2. **Run it again while your game and OBS are running.** That's the result that counts: it's what your stream would be like.
+
+For each model it says how long a sentence takes, how long until chat would have your words, and how often it would fall behind (do the quicker, less accurate way, or skip sentences), the same as on stream. Then it lists what each model heard, sentence by sentence, so you can see which gets your words right. Results are also added to `bench-results.txt`. The models download the first time (`medium` about 1.5 GB, Qwen3-ASR about 880 MB).
+
+`bench.bat --record` records a new minute; `bench.bat --models small,qwen3` compares only those (any Whisper model name, and `qwen3`).
 
 ### Trying Phonon-2.5 instead of Whisper
 
@@ -346,6 +357,7 @@ twoface/
   voice.py       mic → sentences → text with faster-whisper
   qwen3.py       the same with Qwen3-ASR (voice.engine = "qwen3")
   phonon.py      the same with Phonon-2.5 (voice.engine = "phonon")
+  bench.py       compares speech-to-text models on your voice and PC (bench.bat)
   server.py      the local web server for the overlay and the control panel
   static/        overlay.html, panel.html and dock.html (the chat dock inside OBS)
 ```
