@@ -6,7 +6,7 @@ from twoface import config, settings
 def test_every_config_key_has_a_setting():
     keys = {f"{t}.{k}" for t, sub in config.DEFAULTS.items() for k in sub} - {"chat.tone"}
     assert keys == set(settings.BY_KEY)
-    assert len(settings.SETTINGS) == 53
+    assert len(settings.SETTINGS) == 54
 
 
 def test_live_and_restart_split_matches_spec():
@@ -25,7 +25,7 @@ def test_local_only_keys():
 
 def test_groups_in_display_order():
     order = [g for g, _ in settings.GROUPS]
-    assert order == ["streamer", "chat", "viewers", "claude", "screen", "obs", "voice", "emotes",
+    assert order == ["streamer", "chat", "viewers", "mods", "claude", "screen", "obs", "voice", "emotes",
                      "performance", "updates", "advanced"]
     assert all(s.group in order for s in settings.SETTINGS)
     assert {s.key for s in settings.SETTINGS if s.group == "advanced"} >= {

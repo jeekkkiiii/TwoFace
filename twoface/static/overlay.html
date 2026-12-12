@@ -14,6 +14,7 @@
   header  optional title shown above chat, e.g. header=Chat
   badges  0 to hide badges
   emotes  0 to show emote names as text instead of pictures
+  polls   0 to hide the mods' poll card
 -->
 <style>
   :root {
@@ -116,6 +117,25 @@
     border-radius: 4px 14px 14px 14px;
   }
 
+  /* A poll your mods are running: a card above chat. */
+  #poll {
+    display: none; margin: 12px 12px 0; padding: 10px 12px; border-radius: 12px;
+    color: #f3f3f7; background: rgba(11, 12, 16, 0.78); border: 1px solid rgba(168, 85, 247, 0.55);
+    font-size: 0.85em; animation: in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  #poll.show { display: block; }
+  .theme-light #poll { color: #1d1f2e; background: rgba(255, 255, 255, 0.94); }
+  #poll .top { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+  #poll .q { font-weight: 700; flex: 1; }
+  #poll .left { opacity: 0.75; font-variant-numeric: tabular-nums; }
+  #poll .opt { position: relative; margin: 4px 0; padding: 4px 8px; border-radius: 7px; overflow: hidden;
+               background: rgba(255, 255, 255, 0.08); display: flex; gap: 8px; }
+  #poll .opt .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgba(168, 85, 247, 0.55), rgba(34, 211, 238, 0.45));
+                     transition: width 0.6s ease; z-index: 0; }
+  #poll .opt span { position: relative; z-index: 1; }
+  #poll .opt .pct { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; }
+  #poll .opt.win { outline: 2px solid #22d3ee; }
+
   @keyframes in {
     from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: none; }
@@ -128,6 +148,7 @@
 <body>
 <div id="wrap">
   <div id="header"></div>
+  <div id="poll" aria-live="polite"></div>
   <div id="chat" aria-live="polite"></div>
 </div>
 <script>
@@ -214,14 +235,34 @@
     }
   }
 
+  const pollBox = document.getElementById("poll");
+  function showPoll(ev) {
+    if (ev.hidden || !ev.options || params.get("polls") === "0") { pollBox.className = ""; return; }
+    const total = ev.votes.reduce((a, b) => a + b, 0);
+    const top = el("div", "top");
+    top.append(el("span", "q", ev.question || "Poll"),
+               el("span", "left", ev.ended ? (ev.winner ? ev.winner + " wins!" : "it's a tie")
+                                           : `${Math.floor(ev.left / 60)}:${String(ev.left % 60).padStart(2, "0")}`));
+    const rows = ev.options.map((o, i) => {
+      const pct = total ? Math.round(100 * ev.votes[i] / total) : 0;
+      const row = el("div", "opt" + (ev.ended && ev.winner === o ? " win" : ""));
+      const fill = el("div", "fill"); fill.style.width = pct + "%";
+      row.append(fill, el("span", "", `${i + 1}. ${o}`), el("span", "pct", pct + "%"));
+      return row;
+    });
+    pollBox.replaceChildren(top, ...rows);
+    pollBox.className = "show";
+  }
+
   let retry = 500;
   function connect() {
     const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=overlay");
-    ws.onopen = () => { retry = 500; chat.replaceChildren(); };
+    ws.onopen = () => { retry = 500; chat.replaceChildren(); pollBox.className = ""; };
     ws.onmessage = (e) => {
       const ev = JSON.parse(e.data);
       if (ev.type === "chat") add(ev);
       else if (ev.type === "clear") chat.replaceChildren();
+      else if (ev.type === "poll") showPoll(ev);
       else if (ev.type === "emotes") emotes = new Map(ev.emotes.map((e) => [e.name, e.url]));
     };
     ws.onclose = () => { setTimeout(connect, retry); retry = Math.min(retry * 2, 5000); };

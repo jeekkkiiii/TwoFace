@@ -93,7 +93,7 @@ Drag it where you want it. Done!
 
 ### 6. The control panel
 
-On Windows it opens by itself as the TwoFace window. You can also open **http://localhost:8765/panel** in any browser. Chat is in the middle, with the box to type to chat under it; the controls are on the left and emotes, usage and the OBS links on the right. Here you can:
+On Windows it opens by itself as the TwoFace window. You can also open **http://localhost:8765/panel** in any browser. Chat is in the middle, with the box to type to chat under it; the controls are on the left and chat's memory, your mods, emotes, usage and the OBS links on the right. Here you can:
 
 - check that chat can see your screen (it shows the last screenshot) and hear you (mic level meter and "what chat heard"),
 - pick what you're streaming (Overwatch 2, Valorant, League of Legends, Just Chatting and about 50 more, or type in any other game): chat then talks like that game's community, with its characters, maps, slang and memes,
@@ -115,6 +115,40 @@ Chat types emotes the way Twitch chat does (KEKW, OMEGALUL, Sadge, Pog...), and 
 - **Removing one.** Hover over an emote in the control panel and click **×**. A removed downloaded emote comes back when you download emotes again.
 
 The emotes belong to their creators, and Twitch, BTTV and 7TV host them. TwoFace downloads them for your own overlay, so don't share the `emotes` folder. Want emote names as plain text in OBS? Add `?emotes=0` to the overlay URL.
+
+### 8. Mods and chat's memory
+
+**Chat's memory.** The **Chat's memory** box in the control panel holds up to 10 things chat remembers, newest first. Chat brings them up now and then, like regulars would.
+
+- Every 3 minutes chat saves one thing worth remembering from what it saw and heard. If nothing new happened, it skips that round.
+- Type a memory in the box and press Enter, or say "mods, remember ...".
+- A new memory pushes out the oldest one. Click a memory to edit it, or ✕ to delete it.
+- The box starts empty every time TwoFace starts.
+
+**Your mods.** You get 3 mods to start with: Biscuit, Nova and Rex. Change them, add more (up to 5) or remove them in **Settings → Mods**. Each mod has:
+
+- a one-word name,
+- a colour,
+- a personality,
+- a job (settings, polls & reminders, answering questions, or remembering things),
+- short or detailed answers,
+- how chatty they are,
+- a catchphrase, a favourite emote and a backstory.
+
+Changes apply straight away.
+
+Talk to them out loud. Start your sentence with "mods" ("mods, ...", "hey mods ...") for the whole team, or with a mod's name for just that one. The mod whose job fits answers in chat, in character. They can:
+
+- **change settings** that don't need a restart: "mods, emote only on", "mods, make chat busy and hype", "mods, set my game to Elden Ring". This works for mood, speed, glazing, picture size, your stream description and more. The change is saved, just like in Settings,
+- **press the panel's buttons**: "mods, pause chat", "mods, clear chat", "mods, chat now",
+- **run a poll**: "mods, poll: left or right", "mods, poll red, blue or green for 2 minutes". A poll card shows on the overlay while viewers vote, and a mod posts the winner. Add `?polls=0` to the overlay URL to hide the card,
+- **remind you**: "Nova, remind me in 20 minutes to drink water". Reminders count down in the **Mods** box,
+- **answer your questions**: "Rex, what's this boss weak to?". They stay in character, but they answer truthfully from what's on screen, chat's memory, the chat and what they know. If they don't know, they say so,
+- **remember** anything else you tell them.
+
+TwoFace only treats a line as a mod command when you're talking *to* them, so "I installed some mods" stays normal talk. A line that starts with "mods" but isn't really for them ("mods are broken in this game") is also left alone.
+
+Each mod command asks Claude once, using a little of your plan. In demo mode, or while TwoFace has stopped asking Claude to protect your plan, the mods only understand simple phrases like the examples above, and can't answer questions. From a phone or another device, voice commands can only change speed, mood, glazing, emote only and what you're streaming. Other settings have to be changed from the streaming PC.
 
 ## Try it free first
 

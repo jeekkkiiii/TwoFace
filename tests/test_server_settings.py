@@ -10,8 +10,23 @@ from twoface import server, settings, voice
 from twoface.server import Hub, make_app
 
 
+class StubDesk:
+    poll = None
+    apply_settings = None
+
+    def public(self):
+        return {"type": "mods", "team": [], "poll": None, "reminders": []}
+
+    async def push(self):
+        pass
+
+
 class StubDirector:
+    def memory_event(self):
+        return {"type": "memory", "items": [], "limit": 10}
+
     def __init__(self):
+        self.desk = StubDesk()
         self.history, self.transcript = deque(), deque()
         self.speed, self.category, self.moods = "normal", "", []
         self.last_shot = None
@@ -73,7 +88,7 @@ async def test_hello_has_settings_without_secrets(app_client):
     s = hello["settings"]
     assert s["can_edit"] is True and s["values"]["obs.password"] == {"set": True}
     assert s["pending_restart"] == [] and isinstance(s["mics"], list)
-    assert [g["key"] for g in s["groups"]][0] == "streamer" and len(s["schema"]) == 53
+    assert [g["key"] for g in s["groups"]][0] == "streamer" and len(s["schema"]) == 54
     assert "sk-x" not in json.dumps(hello) and '"pw"' not in json.dumps(hello)
 
 

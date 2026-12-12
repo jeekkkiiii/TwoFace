@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -72,12 +73,16 @@ class Context:
     cast: list[tuple[str, str]] = field(default_factory=list)  # (name, kind) of the viewers typing this batch
     arrived: list[str] = field(default_factory=list)  # viewers who just joined chat
     overused: list[str] = field(default_factory=list)  # emotes and phrases chat has leaned on lately
+    memories: list[str] = field(default_factory=list)  # the memory box, newest first
+    want_memory: bool = False  # ask for a MEMORY line this batch (every few minutes)
+    poll: str = ""  # a poll the mods are running right now, described for chat
 
 
 @dataclass
 class Batch:
     messages: list[tuple[str, str]] = field(default_factory=list)  # (username, text)
     notes: str = ""
+    memory: str = ""  # a MEMORY line: something worth remembering from the last few minutes
     streamed: int = 0  # how many of the messages were already handed over while Claude was writing
 
 
@@ -238,7 +243,11 @@ Reply with only the new chat messages, one per line, in the order they appear, a
 When what's happening on stream has changed since your latest note (new game, level, boss, scene, big moment,
 or {who} has changed the subject they're talking about), add one last line for your own memory, under 12 words:
 NOTE: <what's happening now>
-Leave the NOTE line out when nothing new happened."""
+Leave the NOTE line out when nothing new happened.
+Only when a batch asks for a memory, add one more line: one fact from the last few minutes worth remembering
+for the rest of the stream (a running joke, something {who} said about themselves, a big moment), under 15 words:
+MEMORY: <the fact>
+Leave it out if nothing new is worth remembering."""
 
 
 NOTES_SENT = 6  # your latest notes; older ones are about earlier parts of the stream
@@ -260,6 +269,9 @@ def _batch_rules(ctx: Context, who: str) -> list[str]:
         out.append("Just joined chat: " + ", ".join(ctx.arrived) + " (may say hi, or ask what they missed).")
     if ctx.overused:
         out.append("Chat has used these a lot lately, so give them a rest: " + ", ".join(ctx.overused) + ".")
+    if ctx.want_memory:
+        out.append("A memory is due: add a MEMORY: line this time if something from the last few minutes is "
+                   "worth remembering.")
     return out
 
 
@@ -275,6 +287,11 @@ def build_user_text(cfg, ctx: Context) -> str:
         }.get(ctx.image_skipped, "(No view of the screen right now.)"))
     if ctx.notes:
         parts.append("Your notes so far:\n" + "\n".join(f"- [{_clock(t)}] {n}" for t, n in ctx.notes[-NOTES_SENT:]))
+    if ctx.memories:
+        parts.append("Chat remembers (newest first; bring these up now and then, like regulars would):\n"
+                     + "\n".join(f"- {m}" for m in ctx.memories))
+    if ctx.poll:
+        parts.append(ctx.poll)
     if ctx.recent_chat:
         lines = []
         for t, u, text in ctx.recent_chat:
@@ -366,8 +383,8 @@ def parse_line(line: str, names: set[str], lowered: dict[str, str], limit: int) 
     if not sep:
         return None
     user = user.strip().strip("*@").strip()
-    if user.upper() == "NOTE":
-        return "NOTE", _clean(msg, 200)
+    if user.upper() in ("NOTE", "MEMORY"):
+        return user.upper(), _clean(msg, 200)
     user = _viewer(user, names, lowered)
     msg = _clean(msg.strip().lstrip("*").strip(), limit)
     if msg and not allowed(msg):
@@ -384,9 +401,11 @@ def parse_reply(text: str, names: set[str], limit: int) -> Batch | None:
         got = parse_line(line, names, lowered, limit)
         if got and got[0] == "NOTE":
             batch.notes = got[1]
+        elif got and got[0] == "MEMORY":
+            batch.memory = got[1]
         elif got:
             batch.messages.append(got)
-    if batch.messages or batch.notes:
+    if batch.messages or batch.notes or batch.memory:
         return batch
     return _parse_json(text, names, limit)
 
@@ -417,7 +436,7 @@ class LineFeed:
 
     def _line(self, line: str) -> None:
         got = parse_line(line, self.names, self.lowered, self.limit)
-        if got and got[0] != "NOTE":
+        if got and got[0] not in ("NOTE", "MEMORY"):
             if not self.first_at:
                 self.first_at = time.time()
             if self.on_message:
@@ -443,7 +462,7 @@ def _parse_json(text: str, names: set[str], limit: int) -> Batch | None:
         return None
     if not isinstance(data, dict):
         return None
-    batch = Batch(notes=_clean(str(data.get("notes") or ""), 200))
+    batch = Batch(notes=_clean(str(data.get("notes") or ""), 200), memory=_clean(str(data.get("memory") or ""), 200))
     for m in data.get("messages") or []:
         if isinstance(m, dict) and str(m.get("user", "")) in names:
             msg = _clean(str(m.get("text", "")), limit)
@@ -556,6 +575,29 @@ class ClaudeBrain:
         self.status = message
         log.error(message)
 
+    async def ask(self, system: str, content: list[dict], timeout: float = 20) -> str | None:
+        """A one-off request (a mod reading your command): the reply's text, or None if it failed."""
+        if self.auth_failed:
+            return None
+        t0 = time.time()
+        try:
+            resp = await asyncio.wait_for(self.client.messages.create(
+                model=self.model, max_tokens=800, system=system,
+                messages=[{"role": "user", "content": content}],
+                output_config={"effort": "low"},
+            ), timeout=timeout)
+        except asyncio.TimeoutError:
+            log.info("A mod took too long to read that; using the fixed phrases.")
+            return None
+        except Exception as e:
+            self.usage.errors += 1
+            log.warning("A mod couldn't ask Claude (%s); using the fixed phrases.", getattr(e, "message", e))
+            return None
+        self.usage.add(self.model, resp.usage, time.time() - t0)
+        if getattr(resp, "stop_reason", "") == "refusal":
+            return None
+        return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+
 
 class DemoBrain:
     """No AI: canned lines with a little keyword matching. Good for testing the overlay for free."""
@@ -584,6 +626,10 @@ class DemoBrain:
 
     def refresh_prompt(self, cfg) -> None:
         """Canned lines have no instructions to rewrite."""
+
+    async def ask(self, system: str, content: list[dict], timeout: float = 20) -> str | None:
+        """No AI in demo mode: the mods use their fixed phrases."""
+        return None
 
     async def generate(self, ctx: Context) -> Batch | None:
         lo, hi = ctx.count
