@@ -147,3 +147,59 @@ def test_parse_answer():
     assert parse_answer('sure: {"for_us": true, "reply": "x"} trailing') == {"for_us": True, "reply": "x"}
     assert parse_answer("no json here") is None
     assert parse_answer("[1, 2]") is None
+
+
+def events(d, kind):
+    return [e for e in d.hub.events if e.get("type") == kind]
+
+
+async def test_poll_runs_and_posts_winner(cfg):
+    d, _ = make(cfg, None)
+    await say(d, "mods, poll: left or right")
+    p = d.desk.poll
+    assert events(d, "poll")[-1]["options"] == ["left", "right"]
+    assert "A poll is running" in d.desk.poll_text()
+    await d.show(next(iter(n for n in d.roster if n not in ("Biscuit", "Nova", "Rex"))), "left obviously")
+    assert sum(p.tally()) == 1
+    await d.desk.tick(p.started + 30)
+    assert events(d, "poll")[-1]["left"] == 30
+    await d.desk.tick(p.ends + 0.1)
+    assert d.desk.poll is None
+    end = events(d, "poll")[-1]
+    assert end["ended"] and sum(end["votes"]) >= 1
+    who, text = shown(d)[-1]
+    assert who == "Nova" and "poll's closed" in text
+    await d.desk.tick(p.ends + 10)
+    assert events(d, "poll")[-1] == {"type": "poll", "hidden": True}
+
+
+async def test_reminder_fires(cfg):
+    cfg.streamer.name = "Sam"
+    d, _ = make(cfg, None)
+    await say(d, "Biscuit, remind me in 1 minute to drink water")
+    r = d.desk.reminders.items[0]
+    await d.desk.tick(r["due"] - 1)
+    assert shown(d)[-1][1] != "@Sam drink water ⏰"
+    await d.desk.tick(r["due"] + 0.1)
+    assert shown(d)[-1] == ("Biscuit", "@Sam drink water ⏰")
+    assert d.desk.reminders.items == []
+
+
+async def test_reminder_owner_removed(cfg):
+    d, _ = make(cfg, None)
+    await say(d, "Biscuit, remind me in 1 minute to stretch")
+    due = d.desk.reminders.items[0]["due"]
+    d.set_mods([{"name": "Zed", "color": "#FFFFFF", "job": "settings", "answer": "short", "chatty": "rarely",
+                 "personality": "", "catchphrase": "", "emote": "", "backstory": ""}])
+    await d.desk.tick(due + 1)
+    assert shown(d)[-1][0] == "Zed"
+
+
+async def test_batch_tells_chat_about_poll(cfg):
+    from tests.test_memory import FakeBrain
+    roster = build_roster(10, 1, [], team_of(cfg))
+    brain = FakeBrain(cfg, roster)
+    d = Director(cfg, roster, brain, Grabber(), Hub())
+    await d.desk.start_poll(["a", "b"], 60, "which", "Nova")
+    await d._one_batch()
+    assert "A poll is running: which" in brain.seen[-1].poll
