@@ -91,7 +91,9 @@ def lower_priority() -> None:
 
 async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
     """Runs TwoFace until it's stopped. Returns a Restart after Save & restart, else None."""
-    roster = build_roster(int(cfg.viewers.count), int(cfg.viewers.seed), cfg.viewers.regulars)
+    from .mods import team_of
+
+    roster = build_roster(int(cfg.viewers.count), int(cfg.viewers.seed), cfg.viewers.regulars, team_of(cfg))
     emotes = EmoteStore()
     connection = str(cfg.claude.connection).lower()
     if args.demo:

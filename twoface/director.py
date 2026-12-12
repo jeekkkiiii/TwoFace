@@ -194,6 +194,24 @@ class Director:
         self._hold_until = time.time() + 2.5
         self.trigger_now()
 
+    def set_mods(self, team: list[dict]) -> None:
+        """Your mods changed in Settings: they're in chat (and out of it) from the next batch, no restart."""
+        from .mods import mod_viewer, team_of
+
+        self.cfg.mods.team = team
+        new = [mod_viewer(m) for m in team_of(self.cfg)]
+        new_names = {v.name for v in new}
+        # The list is shared with the crowd and the brains: change it in place.
+        keep = [v for v in self.roster_list if "mod" not in v.badges or v.chatty == ""]
+        keep = [v for v in keep if v.name not in new_names]  # a mod now has a regular's name: the mod wins
+        self.roster_list[:] = keep + new
+        self.roster = {v.name: v for v in self.roster_list}
+        self.crowd.here = {n for n in self.crowd.here if n in self.roster} | new_names
+        for brain in (self.brain, self._filler):
+            if hasattr(brain, "names"):
+                brain.names = set(self.roster)
+        self.refresh_prompt()
+
     def refresh_prompt(self) -> None:
         """Your name, stream description, language or webcam changed in Settings: chat's instructions are rewritten."""
         for brain in (self.brain, self._filler):

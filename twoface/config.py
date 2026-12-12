@@ -34,6 +34,8 @@ DEFAULTS: dict[str, Any] = {
         "only_when_live": False,
     },
     "viewers": {"count": 30, "seed": 7, "regulars": []},
+    # Your mods (Settings > Mods): talk to them out loud, "mods, ..." or by name.
+    "mods": {"team": None},  # None: the starter team (filled in by load); [] = no mods
     "screen": {
         "mode": "obs",
         "source": "",
@@ -98,8 +100,14 @@ def load(path: str | None = None) -> tuple[SimpleNamespace, Path]:
     merged = _merge(DEFAULTS, data)
     # Regulars stay plain dicts: they're a list of tables.
     regulars = merged["viewers"].pop("regulars", []) or []
+    team = merged["mods"].pop("team", None)
+    if team is None:
+        from .mods import DEFAULT_TEAM
+
+        team = DEFAULT_TEAM
     cfg = _to_ns(merged)
     cfg.viewers.regulars = regulars
+    cfg.mods.team = [dict(m) for m in team if isinstance(m, dict)] if isinstance(team, list) else []
     return cfg, cfg_path
 
 
@@ -108,7 +116,7 @@ class SaveError(Exception):
 
 
 def _toml_value(tomlkit, key: str, value: Any):
-    if key == "viewers.regulars":
+    if key in ("viewers.regulars", "mods.team"):
         arr = tomlkit.array()
         for reg in value:
             table = tomlkit.inline_table()

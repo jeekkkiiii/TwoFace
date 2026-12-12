@@ -73,7 +73,7 @@ async def test_hello_has_settings_without_secrets(app_client):
     s = hello["settings"]
     assert s["can_edit"] is True and s["values"]["obs.password"] == {"set": True}
     assert s["pending_restart"] == [] and isinstance(s["mics"], list)
-    assert [g["key"] for g in s["groups"]][0] == "streamer" and len(s["schema"]) == 53
+    assert [g["key"] for g in s["groups"]][0] == "streamer" and len(s["schema"]) == 54
     assert "sk-x" not in json.dumps(hello) and '"pw"' not in json.dumps(hello)
 
 

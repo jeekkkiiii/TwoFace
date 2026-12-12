@@ -19,6 +19,7 @@ GROUPS: list[tuple[str, str]] = [
     ("streamer", "You & your stream"),
     ("chat", "Chat"),
     ("viewers", "Viewers"),
+    ("mods", "Mods"),
     ("claude", "Claude"),
     ("screen", "Screen"),
     ("obs", "OBS"),
@@ -106,6 +107,11 @@ SETTINGS: list[Setting] = [
        "int", "viewers", False, min=0, max=999999),
     _s("viewers.regulars", "Your regulars", "Viewers of your own, added on top of the generated ones.",
        "regulars", "viewers", False),
+
+    # Mods
+    _s("mods.team", "Your mods",
+       "Talk to them out loud: \"mods, emote only on\", or by name: \"Biscuit, remind me in 20 minutes to drink "
+       "water\". Each has a one word name, a job and their own personality.", "mods", "mods", True),
 
     # Claude
     _s("claude.connection", "How TwoFace reaches Claude",
@@ -224,7 +230,7 @@ def values(cfg, category: str) -> dict[str, Any]:
             out[s.key] = category
         elif s.kind == "secret":
             out[s.key] = {"set": bool(str(_get(cfg, s.key) or "").strip())}
-        elif s.kind == "regulars":
+        elif s.kind in ("regulars", "mods"):
             out[s.key] = [dict(r) for r in (_get(cfg, s.key) or []) if isinstance(r, dict)]
         elif s.kind in ("words", "moods"):
             value = _get(cfg, s.key)
@@ -326,6 +332,13 @@ def _check(s: Setting, value: Any) -> Any:
                 entry["badges"] = list(dict.fromkeys(badges))
             out.append(entry)
         return out
+    if kind == "mods":
+        from .mods import clean_team
+
+        try:
+            return clean_team(value)
+        except ValueError as e:
+            raise Invalid(str(e)) from None
     raise Invalid("This setting can't be changed here.")
 
 
@@ -356,6 +369,7 @@ DIRECTOR_SETTERS = {
     "chat.glaze": "set_glaze",
     "chat.emote_only": "set_emote_only",
     "streamer.category": "set_category",
+    "mods.team": "set_mods",
 }
 PROMPT_KEYS = {"streamer.name", "streamer.description", "streamer.language", "streamer.camera"}
 
