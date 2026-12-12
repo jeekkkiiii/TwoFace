@@ -151,7 +151,7 @@ The most useful settings, with their names in `config.toml`:
 | `voice.words` | Names and words chat should hear right: your games, friends, channel. Example: `["Elden Ring", "Malenia", "Sam"]`. Your name and "chat" are always included. |
 | `voice.whisper_model` | `auto` (default): the most accurate speech-to-text model that's quick where it runs (`large-v3-turbo` on an NVIDIA graphics card, otherwise `small`). Or name one: `tiny`, `base`, `small`, `medium`, `large-v3-turbo`. |
 | `performance.game_first` | `true` (default): your game and OBS go first. Speech-to-text stays off the graphics card and TwoFace runs at lower priority. `false`: speech-to-text uses an NVIDIA graphics card when it can. See [Keeping your game smooth](#keeping-your-game-smooth). |
-| `voice.engine` | `whisper` (local, private, hears every language), `qwen3` (a tryout: local Qwen3-ASR, see [Trying Qwen3-ASR](#trying-qwen3-asr-instead-of-whisper)), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
+| `voice.engine` | `whisper` (local, private, hears every language), `cohere` or `fluid` (local, fewer mistakes than Whisper, see [More accurate speech-to-text on the CPU](#more-accurate-speech-to-text-on-the-cpu)), `qwen3` (local Qwen3-ASR, see [Trying Qwen3-ASR](#trying-qwen3-asr-instead-of-whisper)), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
 | `claude.model` | Which Claude model writes chat (see [Usage](#usage-and-costs)). |
 | `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
@@ -260,6 +260,27 @@ If your graphics card has room to spare (a light game, or a second graphics card
 
 Start TwoFace again. The control panel shows which model is listening and where ("Whisper large-v3-turbo on the graphics card"). If the graphics card can't be used, TwoFace uses the CPU instead and says why in `twoface.log`.
 
+### More accurate speech-to-text on the CPU
+
+Two newer models make fewer mistakes than Whisper and still run on the CPU, so your graphics card stays with your game and OBS. Both are free: they download once from Hugging Face and then run on your PC, with no account, key or charge.
+
+| | Mistakes (Open ASR Leaderboard, average word error rate) | Download | Languages |
+| --- | --- | --- | --- |
+| `voice.engine = "cohere"`: Cohere Transcribe 2.0 nano | 5.8% | about 520 MB | 14: English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Chinese, Japanese, Korean, Vietnamese, Arabic |
+| `voice.engine = "fluid"`: Fluid Speech Pro (a tuned NVIDIA Parakeet) | 6.1% | about 800 MB | 25 European languages, including English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian and Ukrainian |
+| For comparison: Whisper large-v3-turbo | 8.8% | | |
+
+Whisper `small`, what TwoFace uses on the CPU, makes more mistakes than large-v3-turbo. In a test on a 4-thread CPU, Cohere took about 0.4 seconds per sentence, Fluid about 1.2 and Whisper `small` about 2.6.
+
+- **`cohere` has the fewest mistakes and is the quickest.** It has to be told your language: set `voice.language` to the one you speak. With `"auto"` it listens for English, and it still writes most other languages down as they're spoken.
+- **`fluid` works out which language you speak by itself**, sentence by sentence. It only hears European languages.
+- **`voice.words` doesn't apply to either**: they can't be told names to expect. If one keeps getting a name wrong, Whisper (which can) may suit you better.
+- `voice.whisper_model` and `voice.device` don't apply to them either.
+
+Try one on your voice and PC with `bench.bat` (see [Which speech-to-text model suits my PC?](#which-speech-to-text-model-suits-my-pc)), then set `voice.engine` in **Settings**.
+
+Thanks to [Cohere Labs](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) for Cohere Transcribe 2.0 nano (Apache 2.0; the sherpa-onnx version TwoFace downloads is [Sporer's](https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int8)), to [FluidVoice](https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-onnx) for Fluid Speech Pro (CC BY 4.0), built on [NVIDIA's Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), and to [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), which runs them.
+
 ### Trying Qwen3-ASR instead of Whisper
 
 `voice.engine = "qwen3"` swaps Whisper for Qwen3-ASR 0.6B (8-bit, run with sherpa-onnx), a newer speech-to-text model that's reported to come close to Whisper's biggest models while running on the CPU. It's a tryout: Whisper stays the default until it's been compared on real streams.
@@ -274,14 +295,14 @@ To compare, look at `twoface.log`: each line says how long it took to transcribe
 
 ### Which speech-to-text model suits my PC?
 
-Double-click `bench.bat` (elsewhere: `.venv/bin/python -m twoface.bench`). It compares Whisper `small` (what TwoFace uses on the CPU now), Whisper `medium` and Qwen3-ASR on your voice and your PC, all on the CPU:
+Double-click `bench.bat` (elsewhere: `.venv/bin/python -m twoface.bench`). It compares Whisper `small` (what TwoFace uses on the CPU now), Cohere Transcribe, Fluid Speech Pro and Qwen3-ASR on your voice and your PC, all on the CPU:
 
 1. **The first time, it records you for a minute.** Talk like you do on stream: quick reactions, longer sentences, the names of your games and friends. It's saved as `bench-recording.wav`, and every later run reuses it, so each model hears exactly the same words.
 2. **Run it again while your game and OBS are running.** That's the result that counts: it's what your stream would be like.
 
-For each model it says how long a sentence takes, how long until chat would have your words, and how often it would fall behind (do the quicker, less accurate way, or skip sentences), the same as on stream. Then it lists what each model heard, sentence by sentence, so you can see which gets your words right. Results are also added to `bench-results.txt`. The models download the first time (`medium` about 1.5 GB, Qwen3-ASR about 880 MB).
+For each model it says how long a sentence takes, how long until chat would have your words, and how often it would fall behind (do the quicker, less accurate way, or skip sentences), the same as on stream. Then it lists what each model heard, sentence by sentence, so you can see which gets your words right. Results are also added to `bench-results.txt`. The models download the first time (Cohere about 520 MB, Fluid about 800 MB, Qwen3-ASR about 880 MB).
 
-`bench.bat --record` records a new minute; `bench.bat --models small,qwen3` compares only those (any Whisper model name, and `qwen3`).
+`bench.bat --record` records a new minute; `bench.bat --models small,cohere` compares only those (any Whisper model name, `cohere`, `fluid` and `qwen3`).
 
 ## Troubleshooting
 
@@ -302,7 +323,7 @@ For each model it says how long a sentence takes, how long until chat would have
 | The desktop icon stopped working after moving the folder | Double-click `start.bat` in the new place; it updates the icon. |
 | Port 8765 is already in use | Start with `--port 8790` and use that port in the URLs. |
 | My game or OBS lags while TwoFace runs | See [Keeping your game smooth](#keeping-your-game-smooth). Check the control panel says Whisper is "on the CPU". |
-| Chat gets my words wrong | Check `voice.whisper_model` is `"auto"` (or `"small"` or bigger). Add names and game words to `voice.words`. If it cuts you off mid-sentence, raise `voice.pause_seconds` to `1.0`. With an NVIDIA graphics card to spare, [let Whisper use it](#faster-and-more-accurate-speech-to-text-with-an-nvidia-graphics-card): the most accurate model then runs quickly. |
+| Chat gets my words wrong | Try `voice.engine = "cohere"` or `"fluid"`: they make fewer mistakes than Whisper (see [More accurate speech-to-text on the CPU](#more-accurate-speech-to-text-on-the-cpu)). With Whisper, check `voice.whisper_model` is `"auto"` (or `"small"` or bigger). Add names and game words to `voice.words`. If it cuts you off mid-sentence, raise `voice.pause_seconds` to `1.0`. With an NVIDIA graphics card to spare, [let Whisper use it](#faster-and-more-accurate-speech-to-text-with-an-nvidia-graphics-card): the most accurate model then runs quickly. |
 | My words show up late, or some get skipped | Whisper is behind because the PC or graphics card is busy. It catches up by itself: it switches to a quicker, slightly less accurate way, and skips anything over 12 seconds late, so chat never answers something you said minutes ago. `twoface.log` says how late each line was ("Heard (… after you said it"). If it happens a lot, see the next row. |
 | Whisper is slow | Use `voice.whisper_model = "base"` (or `"tiny"`), or let it use an NVIDIA graphics card (see above). If you only speak English, `voice.language = "English"` with `"base.en"` is fast and fairly accurate. |
 | Chat hears the wrong language | Short sentences are hard to tell apart: set `voice.language` to the language you speak, or use a bigger `voice.whisper_model` (`small`). |
@@ -324,6 +345,7 @@ twoface/
   screen.py      screenshots from OBS or a monitor
   voice.py       mic → sentences → text with faster-whisper
   qwen3.py       the same with Qwen3-ASR (voice.engine = "qwen3")
+  engines.py     the same with Cohere Transcribe and Fluid Speech Pro (voice.engine = "cohere", "fluid")
   bench.py       compares speech-to-text models on your voice and PC (bench.bat)
   server.py      the local web server for the overlay and the control panel
   static/        overlay.html, panel.html and dock.html (the chat dock inside OBS)

@@ -1,4 +1,5 @@
-"""Listens to the microphone and turns what you say into text with local Whisper (or Qwen3-ASR, see qwen3.py)."""
+"""Listens to the microphone and turns what you say into text with local Whisper (or another engine: Qwen3-ASR,
+see qwen3.py; Cohere Transcribe and Fluid Speech Pro, see engines.py)."""
 
 from __future__ import annotations
 
@@ -244,6 +245,24 @@ def clean_transcript(text: str) -> str:
     return text
 
 
+def speech_only(audio):
+    """Only the parts of `audio` with talking in them, or None when there's no talking at all, for the engines that
+    have no noise filter of their own (Silero VAD, the one Whisper's uses). Game sound and music on their own are then
+    never transcribed."""
+    import numpy as np
+
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+        parts = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=160), sampling_rate=SAMPLE_RATE)
+    except Exception as e:  # the filter is a nicety: without it, transcribe everything
+        log.debug("Speech filter unavailable (%s)", e)
+        return audio
+    if not parts:
+        return None
+    return np.concatenate([audio[p["start"]:p["end"]] for p in parts])
+
+
 class Segmenter:
     """Cuts a stream of 30 ms mic frames into sentences, using loudness against a self-adjusting noise floor."""
 
@@ -313,7 +332,8 @@ class Segmenter:
 
 class WhisperListener:
     """Runs on its own threads; hands finished sentences to `on_text` on the asyncio loop.
-    voice.engine "qwen3" uses Qwen3-ASR instead of Whisper for the text; everything else is the same."""
+    Another voice.engine ("qwen3", "cohere", "fluid") turns sentences into text instead of Whisper; everything
+    else is the same."""
 
     def __init__(self, cfg, loop: asyncio.AbstractEventLoop, on_text: Callable[[str], Awaitable[None]]):
         self.cfg = cfg
@@ -327,8 +347,13 @@ class WhisperListener:
         self._stop = threading.Event()
         self._lang = language_code(cfg)
         self._recent = ""  # the last language Whisper was sure you spoke
-        self.qwen = str(cfg.voice.engine).strip().lower() == "qwen3"
-        self.name = "Qwen3-ASR" if self.qwen else "Whisper"
+        self.engine = str(cfg.voice.engine).strip().lower()
+        if self.engine in ("cohere", "fluid"):
+            from .engines import ENGINES
+
+            self.name = ENGINES[self.engine].name
+        else:
+            self.name = "Qwen3-ASR" if self.engine == "qwen3" else "Whisper"
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="whisper", daemon=True).start()
@@ -341,10 +366,10 @@ class WhisperListener:
             import numpy  # noqa: F401  (checked here so a missing install shows in the panel)
             import sounddevice as sd
 
-            if self.qwen:
-                import sherpa_onnx  # noqa: F401
-            else:
+            if self.engine == "whisper":
                 import faster_whisper  # noqa: F401
+            else:
+                import sherpa_onnx  # noqa: F401
         except (ImportError, OSError) as e:
             self.status = f"voice isn't set up ({e}). Run: pip install -r requirements.txt"
             log.error(self.status)
@@ -352,11 +377,16 @@ class WhisperListener:
 
         report = lambda msg: setattr(self, "status", msg)  # noqa: E731
         try:
-            if self.qwen:
+            if self.engine == "qwen3":
                 from . import qwen3
 
                 model = qwen3.load(self.cfg, report)
                 info = qwen3.model_info
+            elif self.engine in ("cohere", "fluid"):
+                from . import engines
+
+                model = engines.load(self.engine, self.cfg, report)
+                info = engines.model_info(self.engine)
             else:
                 model = load_whisper(self.cfg, report)
                 info = model_info
@@ -425,11 +455,16 @@ class WhisperListener:
     def _transcribe(self, model, audio, ended: float, fast: bool = False) -> None:
         t0 = time.time()
         try:
-            if self.qwen:
+            # The other engines have no quicker way when they're behind, and don't say which language they heard.
+            if self.engine == "qwen3":
                 from . import qwen3
 
-                # Qwen3-ASR has no quicker way when it's behind, and doesn't say which language it heard.
                 text, sure = qwen3.transcribe(model, audio, qwen3.language_name(self.cfg), hint_words(self.cfg)), ""
+            elif self.engine in ("cohere", "fluid"):
+                from . import engines
+
+                text, sure = engines.transcribe(self.engine, model, audio,
+                                                engines.language_for(self.engine, self.cfg)), ""
             else:
                 text, sure = transcribe(model, audio, self._lang, self._recent, hint_words(self.cfg), fast)
         except Exception as e:
@@ -439,5 +474,5 @@ class WhisperListener:
         if text:
             now = time.time()
             log.info("Heard (%.1fs after you said it, %.1fs to transcribe%s): %s",
-                     now - ended, now - t0, ", quick way" if fast and not self.qwen else "", text)
+                     now - ended, now - t0, ", quick way" if fast and self.engine == "whisper" else "", text)
             asyncio.run_coroutine_threadsafe(self.on_text(text), self.loop)

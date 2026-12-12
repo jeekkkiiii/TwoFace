@@ -8,10 +8,11 @@ The recording is cut into sentences and transcribed the way TwoFace does it live
 settings (voice.language, voice.words), on the CPU, at lower priority with performance.game_first. When a model
 falls behind, it switches to the quick way and skips sentences, just as it would on stream, and that's counted.
 
-  python -m twoface.bench                      record (the first time), then compare small, medium and qwen3
+  python -m twoface.bench                      record (the first time), then compare Whisper small, cohere,
+                                               fluid and qwen3
   python -m twoface.bench --record             record a new minute, replacing the old recording
   python -m twoface.bench --file talk.wav      use your own recording (a .wav file)
-  python -m twoface.bench --models small,qwen3 compare only these (Whisper model names, and qwen3)
+  python -m twoface.bench --models small,cohere compare only these (Whisper model names, cohere, fluid, qwen3)
 """
 
 from __future__ import annotations
@@ -31,7 +32,8 @@ from .voice import FRAME, LATE, SAMPLE_RATE, TOO_LATE, Segmenter, hint_words, la
 
 RECORDING = ROOT / "bench-recording.wav"
 RESULTS = ROOT / "bench-results.txt"
-DEFAULT_MODELS = "small,medium,qwen3"
+DEFAULT_MODELS = "small,cohere,fluid,qwen3"
+OTHER_ENGINES = ("cohere", "fluid")  # see engines.py
 
 
 # ---------------------------------------------------------------- audio in and out
@@ -174,6 +176,40 @@ def qwen3_runner(cfg) -> Callable[[object, bool], str]:
     return lambda audio, quick: qwen3.transcribe(model, audio, lang, hints)
 
 
+def engine_runner(key: str, cfg) -> Callable[[object, bool], str]:
+    from . import engines
+
+    model = engines.load(key, cfg, lambda msg: print(f"  {msg}"))
+    lang = engines.language_for(key, cfg)
+    return lambda audio, quick: engines.transcribe(key, model, audio, lang)
+
+
+def runner(name: str, cfg) -> Callable[[object, bool], str]:
+    """A function that transcribes a sentence with model `name`, as TwoFace would."""
+    key = name.lower()
+    if key in ("qwen3", "qwen"):
+        return qwen3_runner(cfg)
+    if key in OTHER_ENGINES:
+        return engine_runner(key, cfg)
+    return whisper_runner(whisper_name(name, cfg), cfg)
+
+
+def label(name: str, cfg) -> str:
+    key = name.lower()
+    if key in ("qwen3", "qwen"):
+        return "Qwen3-ASR 0.6B"
+    if key in OTHER_ENGINES:
+        from .engines import ENGINES
+
+        return ENGINES[key].name
+    return f"Whisper {whisper_name(name, cfg)}"
+
+
+def has_quick_way(name: str) -> bool:
+    """Only Whisper has a quicker, less accurate way to catch up when it falls behind."""
+    return name.lower() not in ("qwen3", "qwen", *OTHER_ENGINES)
+
+
 def whisper_name(name: str, cfg) -> str:
     """English-only models (small.en, ...) can't hear other languages, as in voice.whisper_model_name."""
     if name.endswith(".en") and language_code(cfg) != "en":
@@ -233,7 +269,7 @@ def parse_args(argv=None):
     p.add_argument("--seconds", type=int, default=60, help="how long to record (default 60)")
     p.add_argument("--file", help="a .wav recording to use instead of bench-recording.wav")
     p.add_argument("--models", default=DEFAULT_MODELS,
-                   help=f"comma-separated: Whisper model names and/or qwen3 (default {DEFAULT_MODELS})")
+                   help=f"comma-separated: Whisper model names and/or cohere, fluid, qwen3 (default {DEFAULT_MODELS})")
     return p.parse_args(argv)
 
 
@@ -242,7 +278,7 @@ def main(argv=None) -> int:
     cfg, _ = config_mod.load(args.config)
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     if not models:
-        print("No models to compare: give some with --models, e.g. --models small,qwen3")
+        print("No models to compare: give some with --models, e.g. --models small,cohere")
         return 2
 
     if args.file:
@@ -278,23 +314,22 @@ def main(argv=None) -> int:
 
     labels, results, report = [], [], []
     for m in models:
-        is_qwen = m.lower() in ("qwen3", "qwen")
-        label = "Qwen3-ASR 0.6B" if is_qwen else f"Whisper {whisper_name(m, cfg)}"
-        print(f"\n{label}: loading (the first time, it downloads it)...")
+        name = label(m, cfg)
+        print(f"\n{name}: loading (the first time, it downloads it)...")
         t0 = time.perf_counter()
         try:
-            run = qwen3_runner(cfg) if is_qwen else whisper_runner(whisper_name(m, cfg), cfg)
+            run = runner(m, cfg)
         except Exception as e:
-            print(f"  couldn't load {label}: {e}")
+            print(f"  couldn't load {name}: {e}")
             continue
         load = time.perf_counter() - t0
         print("  warming up...")
         run(found[0][1], False)  # the first sentence a model hears is slow once; on stream that's long before you talk
         print(f"  transcribing {len(found)} sentences as if live...")
-        heard = replay(found, run, has_quick_way=not is_qwen)
-        labels.append(label)
+        heard = replay(found, run, has_quick_way=has_quick_way(m))
+        labels.append(name)
         results.append(heard)
-        report += [""] + summary(label, load, heard)
+        report += [""] + summary(name, load, heard)
 
     if not results:
         return 1

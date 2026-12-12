@@ -152,8 +152,9 @@ SETTINGS: list[Setting] = [
 
     # Voice
     _s("voice.engine", "How chat hears you",
-       "\"whisper\": speech-to-text on your PC. \"qwen3\": a tryout alternative. \"browser\": Chrome or Edge's mic. \"off\": no listening.",
-       "choice", "voice", False, choices=("whisper", "qwen3", "browser", "off")),
+       "\"whisper\": speech-to-text on your PC. \"cohere\", \"fluid\", \"qwen3\": newer models, also on your PC, often more "
+       "accurate (compare them with bench.bat). \"browser\": Chrome or Edge's mic. \"off\": no listening.",
+       "choice", "voice", False, choices=("whisper", "cohere", "fluid", "qwen3", "browser", "off")),
     _s("voice.mic", "Microphone", "System default, or pick one.", "mic", "voice", False, blank=True),
     _s("voice.language", "What language you speak",
        "\"auto\" works out every sentence's language by itself. Pick one if you only speak that: a little more accurate.",
