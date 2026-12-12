@@ -116,6 +116,9 @@ class SubscriptionBrain:
         # An empty folder to run in, so Claude Code doesn't pick up project files, and the prompt as a file.
         self.workdir = Path(tempfile.mkdtemp(prefix="twoface-"))
         self.prompt_file = self.workdir / "chat-prompt.txt"
+        self.ask_file = self.workdir / "mods-prompt.txt"  # the mods' instructions, for ask()
+        self._ask_system = ""
+        self._ask_spare = None  # the next mod request's Claude Code, started ahead of time: (process, when)
         self.emotes = list(emotes)  # the emote names in the system prompt
         self.roster = roster
         self.prompt_file.write_text(build_system_prompt(cfg, roster, self.emotes), encoding="utf-8")
@@ -492,9 +495,87 @@ class SubscriptionBrain:
         except RuntimeError:  # no event loop any more (shutting down)
             proc.kill()
 
+    # ---- one-off requests: a mod reading your command -----------------------------------------------------
+
+    def _ask_args(self) -> list[str]:
+        return ["--effort", "low", "--system-prompt-file", str(self.ask_file), "--max-turns", "1"]
+
+    async def _prepare_ask(self) -> None:
+        """Starts the next mod request's Claude Code now, so a mod answers quickly. Waiting uses nothing."""
+        if self._ask_spare is not None or self.exe is None or self._closed or not self.ask_file.exists():
+            return
+        try:
+            proc = await self._spawn(self._ask_args())
+        except Exception as e:
+            log.debug("Couldn't start the mods' Claude Code ahead of time: %s", e)
+            return
+        if self._closed or self._ask_spare is not None:
+            self._discard(proc)
+        else:
+            self._ask_spare = (proc, time.time())
+
+    async def ask(self, system: str, content: list[dict], timeout: float = 20) -> str | None:
+        """A one-off request (a mod reading your command): the reply's text, or None if it failed."""
+        if self.exe is None or self.auth_failed or self.stop_reason or self._closed:
+            return None
+        if self._ask_system != system:  # the mods or their instructions changed: a waiting process is stale
+            self.ask_file.write_text(system, encoding="utf-8")
+            self._ask_system = system
+            spare, self._ask_spare = self._ask_spare, None
+            if spare is not None:
+                self._discard(spare[0])
+        spare, self._ask_spare = self._ask_spare, None
+        if spare is not None and spare[0].returncode is None and time.time() - spare[1] < SPARE_MAX_AGE:
+            proc = spare[0]
+        else:
+            if spare is not None:
+                self._discard(spare[0])
+            try:
+                proc = await self._spawn(self._ask_args())
+            except Exception as e:
+                log.warning("A mod couldn't start Claude Code (%s); using the fixed phrases.", e)
+                return None
+        line = json.dumps({"type": "user", "message": {"role": "user", "content": content}})
+        t0 = time.time()
+        result = None
+
+        async def run():
+            nonlocal result
+            proc.stdin.write((line + "\n").encode("utf-8"))
+            await proc.stdin.drain()
+            proc.stdin.close()
+            while raw := await proc.stdout.readline():
+                try:
+                    event = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                if event.get("type") == "rate_limit_event":
+                    self._apply_rate_limit(event.get("rate_limit_info") or {})
+                elif event.get("type") == "result":
+                    result = event
+            await proc.wait()
+
+        try:
+            await asyncio.wait_for(run(), timeout=timeout)
+        except (asyncio.TimeoutError, BrokenPipeError, ConnectionResetError):
+            proc.kill()
+            log.info("A mod took too long to read that; using the fixed phrases.")
+            return None
+        finally:
+            self._in_background(self._prepare_ask())
+        if not result:
+            return None
+        self._count(result, time.time() - t0)
+        if result.get("is_error") or result.get("subtype") != "success" or result.get("stop_reason") == "refusal":
+            return None
+        return str(result.get("result") or "")
+
     def close(self) -> None:
         """When TwoFace stops."""
         self._closed = True
+        ask, self._ask_spare = self._ask_spare, None
+        if ask is not None and ask[0].returncode is None:
+            ask[0].kill()
         spare, self._spare = self._spare, None
         if spare is not None and spare[0].returncode is None:
             spare[0].kill()

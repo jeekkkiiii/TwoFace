@@ -127,6 +127,8 @@ def hint_words(cfg) -> str:
     words = ["Chat", str(cfg.streamer.name or "").strip()]
     extra = getattr(cfg.voice, "words", []) or []
     words += [extra] if isinstance(extra, str) else [str(w) for w in extra]
+    words += ["mods"] + [str(m.get("name", "")) for m in (getattr(getattr(cfg, "mods", None), "team", None) or [])
+                         if isinstance(m, dict)]
     return ", ".join(w.strip() for w in words if w and w.strip())[:300]
 
 

@@ -40,7 +40,6 @@ PERSONALITIES = [
     "chatter: talks to other viewers more than the streamer ('@name true', '@name nah ur wrong')",
 ]
 
-MOD_PERSONALITY = "moderator: dry, types 'chat behave' or 'hydrate' now and then, otherwise chats like a regular"
 
 # Bright colours that read well on a dark, see-through background.
 COLORS = [
@@ -56,6 +55,7 @@ class Viewer:
     color: str
     personality: str
     badges: list[str] = field(default_factory=list)
+    chatty: str = ""  # mods only: "rarely", "sometimes" or "often"
 
     def public(self) -> dict:
         return {"name": self.name, "color": self.color, "badges": self.badges}
@@ -87,10 +87,14 @@ def _make_name(rng: random.Random, taken: set[str]) -> str:
     raise RuntimeError("could not generate a unique username")
 
 
-def build_roster(count: int, seed: int, regulars: list[dict]) -> list[Viewer]:
+def build_roster(count: int, seed: int, regulars: list[dict], mods=()) -> list[Viewer]:
+    """Your regulars, then generated viewers up to `count`, then your mods (on top of `count`)."""
+    from .mods import mod_viewer
+
     rng = random.Random(seed if seed else None)
     roster: list[Viewer] = []
-    taken: set[str] = set()
+    mod_names = {str(m.get("name", "")).lower() for m in mods}
+    taken: set[str] = set(mod_names)
 
     for i, reg in enumerate(regulars):
         name = str(reg.get("name", "")).strip()
@@ -118,19 +122,15 @@ def build_roster(count: int, seed: int, regulars: list[dict]) -> list[Viewer]:
             )
         )
 
-    # Hand out badges among generated viewers: a mod or two, a VIP, some subscribers.
+    # Hand out badges among generated viewers: a VIP and some subscribers. Mods are yours (Settings > Mods).
     gen = roster[len(roster) - generated:]
-    if gen and not any("mod" in v.badges for v in roster):
-        mods = gen[: max(1, len(gen) // 15)]
-        for v in mods:
-            v.badges.append("mod")
-            v.personality = MOD_PERSONALITY
     others = [v for v in gen if not v.badges]
     if others:
         others[0].badges.append("vip")
     for v in others[1:]:
         if rng.random() < 0.35:
             v.badges.append("sub")
+    roster += [mod_viewer(m) for m in mods]
     return roster
 
 
@@ -177,7 +177,9 @@ class Crowd:
                 self.arrived.append(v.name)
 
     def weight(self, v: Viewer, moods: list[str]) -> float:
-        w = TALKATIVE.get(kind(v), 1.2)
+        from .mods import CHATTY
+
+        w = CHATTY.get(v.chatty) or TALKATIVE.get(kind(v), 1.2)
         if kind(v) == "hype goblin" and "hype" in moods:
             w = 3.0
         if v.name in self.arrived:

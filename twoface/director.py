@@ -22,6 +22,7 @@ from .chatstyle import (DEFAULT_EMOTES, GROUP_OF, fix_emotes, is_repeat, overuse
                         wave_echo, wave_token)
 from .moods import OLD_TONES, emotes_only, parse_moods
 from .screen import Grabber, Shot, _fingerprint, looks_same, shrink
+from .memory import Memory
 from .viewers import Crowd, Viewer, kind
 
 log = logging.getLogger("twoface.director")
@@ -65,6 +66,7 @@ KEEP_LEFTOVERS = 3  # unshown messages from an older batch that still get shown 
 CHAT_LINES = 10  # recent chat messages Claude sees with each batch
 TALK_LINES = 6  # and at most this many of your own recent lines, mixed in where you said them
 TALK_WINDOW = 180  # seconds: your older lines are left out
+MEMORY_EVERY = 180  # seconds: a new memory from the stream this often (when something happened)
 REPEAT_WINDOW = 40  # a message saying the same as one of the last this many is dropped
 TYPING = 0.035  # seconds per character: a long message takes longer to type than "W"
 MAX_TYPING = 3.5
@@ -95,6 +97,11 @@ class Director:
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
         self.transcript: deque[tuple[float, str, str, bool]] = deque(maxlen=50)  # (time, text, "you", to chat)
         self.notes: deque[tuple[float, str]] = deque(maxlen=10)
+        self.memory = Memory()  # the memory box
+        from .moddesk import ModDesk
+
+        self.desk = ModDesk(self)  # your mods: commands, polls, reminders
+        self._last_memory_at = self.started
         self.last_shot: Shot | None = None
         self._last_sent_print = None  # fingerprint, scene and time of the last picture Claude saw
         self._last_sent_scene = ""
@@ -131,14 +138,34 @@ class Director:
             return True
         return False
 
-    async def on_speech(self, text: str) -> None:
+    async def on_speech(self, text: str, local: bool = True) -> None:
+        """A line you said (or typed in the panel). `local`: from the PC running TwoFace, not another device."""
+        from .mods import addressed, team_of
+
         text = text.strip()
         if not text:
+            return
+        addr = addressed(text, team_of(self.cfg))
+        if addr is not None:
+            # Said to the mods (probably): they handle it in the background, and chat hears it as you talking.
+            now = time.time()
+            self.transcript.append((now, text, "you", False))
+            await self.hub.to_panels({"type": "transcript", "text": text, "t": now, "source": "you",
+                                      "to_chat": False, "to_mods": True})
+
+            async def done(used: bool) -> None:
+                self._heard(text, False if used else self._said_to_chat(text, time.time()))
+
+            self.desk.start(addr, text, local, done)
             return
         now = time.time()
         to_chat = self._said_to_chat(text, now)
         self.transcript.append((now, text, "you", to_chat))
         await self.hub.to_panels({"type": "transcript", "text": text, "t": now, "source": "you", "to_chat": to_chat})
+        self._heard(text, to_chat)
+
+    def _heard(self, text: str, to_chat: bool) -> None:
+        """Chat reacts to this line in an upcoming batch."""
         self._speech.append(text)
         del self._speech[:-10]  # while paused, keep only the latest lines
         if to_chat:
@@ -190,6 +217,24 @@ class Director:
         self._hold_until = time.time() + 2.5
         self.trigger_now()
 
+    def set_mods(self, team: list[dict]) -> None:
+        """Your mods changed in Settings: they're in chat (and out of it) from the next batch, no restart."""
+        from .mods import mod_viewer, team_of
+
+        self.cfg.mods.team = team
+        new = [mod_viewer(m) for m in team_of(self.cfg)]
+        new_names = {v.name for v in new}
+        # The list is shared with the crowd and the brains: change it in place.
+        keep = [v for v in self.roster_list if "mod" not in v.badges or v.chatty == ""]
+        keep = [v for v in keep if v.name not in new_names]  # a mod now has a regular's name: the mod wins
+        self.roster_list[:] = keep + new
+        self.roster = {v.name: v for v in self.roster_list}
+        self.crowd.here = {n for n in self.crowd.here if n in self.roster} | new_names
+        for brain in (self.brain, self._filler):
+            if hasattr(brain, "names"):
+                brain.names = set(self.roster)
+        self.refresh_prompt()
+
     def refresh_prompt(self) -> None:
         """Your name, stream description, language or webcam changed in Settings: chat's instructions are rewritten."""
         for brain in (self.brain, self._filler):
@@ -201,6 +246,25 @@ class Director:
         self.paused = paused
         if paused:
             self._pending.clear()
+
+    # ---- the memory box -------------------------------------------------------------------
+
+    def memory_event(self) -> dict:
+        return {"type": "memory", "items": self.memory.public(self.started), "limit": self.memory.limit}
+
+    async def add_memory(self, text: str, source: str) -> dict | None:
+        item = self.memory.add(text, source)
+        if item is not None:
+            await self.hub.to_panels(self.memory_event())
+        return item
+
+    async def edit_memory(self, item_id, text: str) -> None:
+        if self.memory.edit(item_id, text):
+            await self.hub.to_panels(self.memory_event())
+
+    async def delete_memory(self, item_id) -> None:
+        if self.memory.delete(item_id):
+            await self.hub.to_panels(self.memory_event())
 
     async def clear_chat(self) -> None:
         self._pending.clear()
@@ -227,8 +291,17 @@ class Director:
             due = self._interval()
         return due - since
 
+    async def _mods_loop(self) -> None:
+        while True:
+            await asyncio.sleep(1)
+            try:
+                await self.desk.tick(time.time())
+            except Exception:
+                log.exception("Mods' polls and reminders")
+
     async def run(self) -> None:
         asyncio.create_task(self._deliver_loop())
+        asyncio.create_task(self._mods_loop())
         await asyncio.sleep(2)  # say hello shortly after launch (self._force starts True)
         while True:
             if self.paused:
@@ -338,6 +411,9 @@ class Director:
             cast=[(v.name, kind(v)) for v in cast],
             arrived=list(self.crowd.arrived),
             overused=overused(self._recent_texts(), names),
+            memories=self.memory.texts(),
+            want_memory=time.time() - self._last_memory_at >= MEMORY_EVERY,
+            poll=self.desk.poll_text(),
         )
         self._begin(trigger, spread, ctx.count)
         if getattr(self.brain, "streams", False):
@@ -364,6 +440,11 @@ class Director:
             for user, text in batch.messages[batch.streamed:]:  # whatever wasn't handed over while writing
                 self._add(user, text)
         self._end()
+        if ctx.want_memory and batch is not None:
+            # Nothing worth remembering: nothing is pushed out, and the next memory is due a full round later.
+            self._last_memory_at = time.time()
+            if batch.memory:
+                await self.add_memory(batch.memory, "stream")
         if to_chat and batch:
             # You'll read chat's answers and reply to them ("no? okay"): that's still talking to chat.
             follow = max(0.0, float(getattr(self.cfg.chat, "follow_up", 20)))
@@ -535,6 +616,7 @@ class Director:
         event = {"type": "chat", "id": next(self._msg_ids), "t": time.time(), "text": text, **v.public()}
         self.chat_log.append((time.time(), user, text))
         self.history.append(event)
+        self.desk.hear(user, text)
         await self.hub.broadcast(event)
 
     # ---- status for the control panel ------------------------------------------------
