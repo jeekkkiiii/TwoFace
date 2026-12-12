@@ -10,8 +10,23 @@ from twoface import server, settings, voice
 from twoface.server import Hub, make_app
 
 
+class StubDesk:
+    poll = None
+    apply_settings = None
+
+    def public(self):
+        return {"type": "mods", "team": [], "poll": None, "reminders": []}
+
+    async def push(self):
+        pass
+
+
 class StubDirector:
+    def memory_event(self):
+        return {"type": "memory", "items": [], "limit": 10}
+
     def __init__(self):
+        self.desk = StubDesk()
         self.history, self.transcript = deque(), deque()
         self.speed, self.category, self.moods = "normal", "", []
         self.last_shot = None

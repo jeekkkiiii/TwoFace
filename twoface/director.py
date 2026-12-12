@@ -98,6 +98,9 @@ class Director:
         self.transcript: deque[tuple[float, str, str, bool]] = deque(maxlen=50)  # (time, text, "you", to chat)
         self.notes: deque[tuple[float, str]] = deque(maxlen=10)
         self.memory = Memory()  # the memory box
+        from .moddesk import ModDesk
+
+        self.desk = ModDesk(self)  # your mods: commands, polls, reminders
         self._last_memory_at = self.started
         self.last_shot: Shot | None = None
         self._last_sent_print = None  # fingerprint, scene and time of the last picture Claude saw
@@ -135,14 +138,34 @@ class Director:
             return True
         return False
 
-    async def on_speech(self, text: str) -> None:
+    async def on_speech(self, text: str, local: bool = True) -> None:
+        """A line you said (or typed in the panel). `local`: from the PC running TwoFace, not another device."""
+        from .mods import addressed, team_of
+
         text = text.strip()
         if not text:
+            return
+        addr = addressed(text, team_of(self.cfg))
+        if addr is not None:
+            # Said to the mods (probably): they handle it in the background, and chat hears it as you talking.
+            now = time.time()
+            self.transcript.append((now, text, "you", False))
+            await self.hub.to_panels({"type": "transcript", "text": text, "t": now, "source": "you",
+                                      "to_chat": False, "to_mods": True})
+
+            async def done(used: bool) -> None:
+                self._heard(text, False if used else self._said_to_chat(text, time.time()))
+
+            self.desk.start(addr, text, local, done)
             return
         now = time.time()
         to_chat = self._said_to_chat(text, now)
         self.transcript.append((now, text, "you", to_chat))
         await self.hub.to_panels({"type": "transcript", "text": text, "t": now, "source": "you", "to_chat": to_chat})
+        self._heard(text, to_chat)
+
+    def _heard(self, text: str, to_chat: bool) -> None:
+        """Chat reacts to this line in an upcoming batch."""
         self._speech.append(text)
         del self._speech[:-10]  # while paused, keep only the latest lines
         if to_chat:
@@ -268,8 +291,17 @@ class Director:
             due = self._interval()
         return due - since
 
+    async def _mods_loop(self) -> None:
+        while True:
+            await asyncio.sleep(1)
+            try:
+                await self.desk.tick(time.time())
+            except Exception:
+                log.exception("Mods' polls and reminders")
+
     async def run(self) -> None:
         asyncio.create_task(self._deliver_loop())
+        asyncio.create_task(self._mods_loop())
         await asyncio.sleep(2)  # say hello shortly after launch (self._force starts True)
         while True:
             if self.paused:
@@ -381,6 +413,7 @@ class Director:
             overused=overused(self._recent_texts(), names),
             memories=self.memory.texts(),
             want_memory=time.time() - self._last_memory_at >= MEMORY_EVERY,
+            poll=self.desk.poll_text(),
         )
         self._begin(trigger, spread, ctx.count)
         if getattr(self.brain, "streams", False):
@@ -583,6 +616,7 @@ class Director:
         event = {"type": "chat", "id": next(self._msg_ids), "t": time.time(), "text": text, **v.public()}
         self.chat_log.append((time.time(), user, text))
         self.history.append(event)
+        self.desk.hear(user, text)
         await self.hub.broadcast(event)
 
     # ---- status for the control panel ------------------------------------------------

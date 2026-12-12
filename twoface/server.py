@@ -210,6 +210,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             # Replay recent chat so a refreshed browser source doesn't come back empty.
             for event in list(d.history)[-30:]:
                 await ws.send_str(json.dumps({**event, "replay": True}))
+            if d.desk.poll is not None:  # a poll is running: show it straight away
+                await ws.send_str(json.dumps({"type": "poll", **d.desk.poll.public(time.time())}))
             if role == "panel":
                 await ws.send_str(json.dumps({
                     "type": "hello",
@@ -234,6 +236,8 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
                     },
                 }))
                 await ws.send_str(json.dumps(d.status()))
+                await ws.send_str(json.dumps(d.memory_event()))
+                await ws.send_str(json.dumps(d.desk.public()))
             elif role == "dock":
                 await ws.send_str(json.dumps(d.status()))
             async for msg in ws:
@@ -275,6 +279,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
     async def settings_changed() -> None:
         await hub.to_panels({"type": "settings", "values": settings_values(),
                              "pending_restart": sorted(hub.pending_restart)})
+        await director_ref["director"].desk.push()  # the Mods box: your mods may have changed
 
     async def reply(ws, event: dict) -> None:
         try:
@@ -353,7 +358,15 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             await save_and_restart(cmd.get("values") or {}, ws, local)
             return
         if kind in ("speech", "say"):
-            await d.on_speech(str(cmd.get("text", ""))[:500])
+            await d.on_speech(str(cmd.get("text", ""))[:500], local)
+        elif kind == "memory_add" and isinstance(cmd.get("text"), str):
+            await d.add_memory(cmd["text"], "typed")
+        elif kind == "memory_edit" and isinstance(cmd.get("id"), int) and isinstance(cmd.get("text"), str):
+            await d.edit_memory(cmd["id"], cmd["text"])
+        elif kind == "memory_delete" and isinstance(cmd.get("id"), int):
+            await d.delete_memory(cmd["id"])
+        elif kind == "reminder_cancel" and isinstance(cmd.get("id"), int):
+            await d.desk.cancel_reminder(cmd["id"])
         elif kind == "pause":
             d.set_paused(True)
         elif kind == "resume":
@@ -381,6 +394,18 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
         if kind in ("speed", "mood", "glaze", "emote_only", "category"):
             await settings_changed()
         await d.push_status()
+
+    async def apply_from_mods(clean: dict) -> None:
+        """A mod changed settings by voice: used now and remembered, like the quick buttons."""
+        clean = dict(clean)
+        category = clean.pop("streamer.category", None)
+        if clean:
+            quick(clean)
+        if category is not None:
+            quick({"streamer.category": categories.clean(category)}, save=False)  # kept in twoface_state.json
+        await settings_changed()
+
+    director_ref["director"].desk.apply_settings = apply_from_mods
 
     background: set[asyncio.Task] = set()  # emote downloads, kept alive until they finish
 
