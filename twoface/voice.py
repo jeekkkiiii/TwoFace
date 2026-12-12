@@ -331,8 +331,155 @@ class Segmenter:
             return None
         return audio
 
+YOU, FRIEND = 0, 1  # whose line it is, for the transcriber's queue: yours always go first
+
+
+class Transcriber:
+    """The speech-to-text engine, loaded once, and one thread that turns lines into text in order: your lines
+    first, then your friends' (from Discord), oldest first. When it falls behind, it catches up the quick way,
+    skips your lines too old for chat to answer, and drops friends' lines sooner than yours."""
+
+    def __init__(self, cfg, loop: asyncio.AbstractEventLoop | None, engine: str):
+        self.cfg = cfg
+        self.loop = loop
+        self.engine = str(engine).strip().lower()
+        self.qwen = self.engine == "qwen3"
+        self.phonon = self.engine == "phonon"
+        if self.engine in ("cohere", "fluid"):
+            from .engines import ENGINES
+
+            self.name = ENGINES[self.engine].name
+        else:
+            self.name = "Qwen3-ASR" if self.qwen else "Phonon-2.5" if self.phonon else "Whisper"
+        self.status = "starting..."
+        self.info = ""  # which model is loaded, and where
+        self.ready = False
+        self._model = None
+        self._load_lock = threading.Lock()
+        self._lines: queue.PriorityQueue = queue.PriorityQueue()
+        self._seq = 0
+        self._seq_lock = threading.Lock()
+        self._stop = threading.Event()
+        self._started = False
+        self._lang = language_code(cfg)
+        self._recent = ""  # the last language Whisper was sure was spoken
+
+    def load(self, report: Callable[[str], None] | None = None) -> bool:
+        """Loads the engine (once). False, with the reason in `status`, if it can't."""
+        with self._load_lock:
+            if self.ready:
+                return True
+
+            def say(msg: str) -> None:
+                self.status = msg
+                if report is not None:
+                    report(msg)
+
+            try:
+                self._model, self.info = self._load(say)
+            except Exception as e:
+                self.status = f"couldn't load {self.name}: {e}"
+                log.error(self.status)
+                if report is not None:
+                    report(self.status)
+                return False
+            self.ready = True
+            self.status = f"{self.name} ready" + (f" ({self.info})" if self.info else "")
+            return True
+
+    def _load(self, report: Callable[[str], None]):
+        """(model, what's loaded and where) for this engine."""
+        if self.engine == "qwen3":
+            from . import qwen3
+
+            return qwen3.load(self.cfg, report), qwen3.model_info
+        if self.phonon:
+            from . import phonon
+
+            return phonon.load(self.cfg, report), phonon.model_info
+        if self.engine in ("cohere", "fluid"):
+            from . import engines
+
+            return engines.load(self.engine, self.cfg, report), engines.model_info(self.engine)
+        return load_whisper(self.cfg, report), model_info
+
+    def start(self) -> None:
+        """Starts the transcribing thread (loading the engine first if needed). Once only."""
+        if self._started:
+            return
+        self._started = True
+        threading.Thread(target=self._run, name="whisper-text", daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def put(self, audio, ended: float, on_text: Callable[[str], Awaitable[None]], priority: int,
+            hints: str = "") -> None:
+        """A line to turn into text. `ended`: when it was said. `on_text` gets the text on the asyncio loop.
+        `hints`: extra names to expect (who's in the Discord call)."""
+        with self._seq_lock:
+            self._seq += 1
+            seq = self._seq
+        self._lines.put((priority, ended, seq, audio, on_text, hints))
+
+    def _run(self) -> None:
+        if not self.load():
+            return
+        while not self._stop.is_set():
+            try:
+                priority, ended, _, audio, on_text, hints = self._lines.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            late = time.time() - ended
+            if priority != YOU and late > LATE:
+                log.info("Skipped a friend's line: %s is %.0fs behind.", self.name, late)
+                continue
+            if late > TOO_LATE:
+                log.warning("Skipped a sentence: %s is %.0fs behind (the PC or graphics card is busy).",
+                            self.name, late)
+                continue
+            self._one(audio, ended, on_text, hints, fast=late > LATE or not self._lines.empty())
+
+    def _one(self, audio, ended: float, on_text, hints: str, fast: bool) -> None:
+        t0 = time.time()
+        words = hint_words(self.cfg)
+        if hints:
+            words = (words + ", " + hints)[:400] if words else hints[:400]
+        try:
+            text = self._text(self._model, audio, fast, words)
+        except Exception as e:
+            log.warning("Transcription failed: %s", e)
+            return
+        if text:
+            now = time.time()
+            log.info("Heard (%.1fs after it was said, %.1fs to transcribe%s): %s",
+                     now - ended, now - t0, ", quick way" if fast and self.engine == "whisper" else "", text)
+            if self.loop is not None:
+                asyncio.run_coroutine_threadsafe(on_text(text), self.loop)
+
+    def _text(self, model, audio, fast: bool, words: str) -> str:
+        """The text of one line with this engine ("" for nothing). `words`: names and words to expect."""
+        # The other engines have no quicker way when they're behind, and don't say which language they heard.
+        if self.engine == "qwen3":
+            from . import qwen3
+
+            return qwen3.transcribe(model, audio, qwen3.language_name(self.cfg), words)
+        if self.phonon:
+            from . import phonon
+
+            return phonon.transcribe(model, audio, words)
+        if self.engine in ("cohere", "fluid"):
+            from . import engines
+
+            return engines.transcribe(self.engine, model, audio, engines.language_for(self.engine, self.cfg))
+        text, sure = transcribe(model, audio, self._lang, self._recent, words, fast)
+        self._recent = sure or self._recent
+        return text
+
+
 class WhisperListener:
-    """Runs on its own threads; hands finished sentences to `on_text` on the asyncio loop.
+    """Listens to your mic on its own thread and hands finished sentences to `on_text` on the asyncio loop,
+    through the Transcriber (which your friends on Discord share: your lines go first).
     Another voice.engine ("qwen3", "phonon", "cohere", "fluid") turns sentences into text instead of Whisper;
     everything else is the same."""
 
@@ -344,25 +491,17 @@ class WhisperListener:
         self.level = 0.0  # 0..1 mic level for the control panel meter
         self.speaking = False
         self._frames: queue.Queue = queue.Queue()
-        self._sentences: queue.Queue = queue.Queue()  # (when it ended, its audio) for each sentence to transcribe
         self._stop = threading.Event()
-        self._lang = language_code(cfg)
-        self._recent = ""  # the last language Whisper was sure you spoke
-        self.engine = str(cfg.voice.engine).strip().lower()
-        self.qwen = self.engine == "qwen3"
-        self.phonon = self.engine == "phonon"
-        if self.engine in ("cohere", "fluid"):
-            from .engines import ENGINES
-
-            self.name = ENGINES[self.engine].name
-        else:
-            self.name = "Qwen3-ASR" if self.qwen else "Phonon-2.5" if self.phonon else "Whisper"
+        self.transcriber = Transcriber(cfg, loop, cfg.voice.engine)
+        self.engine = self.transcriber.engine
+        self.qwen, self.phonon, self.name = self.transcriber.qwen, self.transcriber.phonon, self.transcriber.name
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="whisper", daemon=True).start()
 
     def stop(self) -> None:
         self._stop.set()
+        self.transcriber.stop()
 
     def _run(self) -> None:
         try:
@@ -388,30 +527,10 @@ class WhisperListener:
                 log.error(self.status)
                 return
 
-        report = lambda msg: setattr(self, "status", msg)  # noqa: E731
-        try:
-            if self.engine == "qwen3":
-                from . import qwen3
-
-                model = qwen3.load(self.cfg, report)
-                info = qwen3.model_info
-            elif self.phonon:
-                from . import phonon
-
-                model = phonon.load(self.cfg, report)
-                info = phonon.model_info
-            elif self.engine in ("cohere", "fluid"):
-                from . import engines
-
-                model = engines.load(self.engine, self.cfg, report)
-                info = engines.model_info(self.engine)
-            else:
-                model = load_whisper(self.cfg, report)
-                info = model_info
-        except Exception as e:
-            self.status = f"couldn't load {self.name}: {e}"
-            log.error(self.status)
+        if not self.transcriber.load(lambda msg: setattr(self, "status", msg)):
+            self.status = self.transcriber.status
             return
+        info = self.transcriber.info
 
         try:
             dev = _pick_device(self.cfg.voice.mic)
@@ -446,8 +565,8 @@ class WhisperListener:
                 self.status += f". Phonon-2.5 doesn't understand {lang}: use Whisper for it"
                 log.warning("voice.language is %s, which Phonon-2.5 doesn't understand.", lang)
 
-        # Speech-to-text gets its own thread, so listening never stops while it works.
-        threading.Thread(target=self._transcribe_loop, args=(model,), name="whisper-text", daemon=True).start()
+        # Speech-to-text has its own thread, so listening never stops while it works.
+        self.transcriber.start()
         seg = Segmenter(float(self.cfg.voice.sensitivity), float(self.cfg.voice.pause_seconds))
         while not self._stop.is_set():
             try:
@@ -457,51 +576,7 @@ class WhisperListener:
             audio = seg.feed(frame)
             self.level, self.speaking = seg.level, seg.speaking
             if audio is not None:
-                self._sentences.put((time.time(), audio))
+                self.transcriber.put(audio, time.time(), self.on_text, YOU)
 
         stream.stop()
         stream.close()
-
-    def _transcribe_loop(self, model) -> None:
-        """Transcribes finished sentences in order. When Whisper falls behind, it catches up the quick way and
-        skips sentences too old for chat to answer."""
-        while not self._stop.is_set():
-            try:
-                ended, audio = self._sentences.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            late = time.time() - ended
-            if late > TOO_LATE:
-                log.warning("Skipped a sentence: %s is %.0fs behind (the PC or graphics card is busy).",
-                            self.name, late)
-                continue
-            self._transcribe(model, audio, ended, fast=late > LATE or not self._sentences.empty())
-
-    def _transcribe(self, model, audio, ended: float, fast: bool = False) -> None:
-        t0 = time.time()
-        try:
-            # The other engines have no quicker way when they're behind, and don't say which language they heard.
-            if self.engine == "qwen3":
-                from . import qwen3
-
-                text, sure = qwen3.transcribe(model, audio, qwen3.language_name(self.cfg), hint_words(self.cfg)), ""
-            elif self.phonon:
-                from . import phonon
-
-                text, sure = phonon.transcribe(model, audio, hint_words(self.cfg)), ""
-            elif self.engine in ("cohere", "fluid"):
-                from . import engines
-
-                text, sure = engines.transcribe(self.engine, model, audio,
-                                                engines.language_for(self.engine, self.cfg)), ""
-            else:
-                text, sure = transcribe(model, audio, self._lang, self._recent, hint_words(self.cfg), fast)
-        except Exception as e:
-            log.warning("Transcription failed: %s", e)
-            return
-        self._recent = sure or self._recent
-        if text:
-            now = time.time()
-            log.info("Heard (%.1fs after you said it, %.1fs to transcribe%s): %s",
-                     now - ended, now - t0, ", quick way" if fast and self.engine == "whisper" else "", text)
-            asyncio.run_coroutine_threadsafe(self.on_text(text), self.loop)

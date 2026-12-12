@@ -130,7 +130,7 @@ class Heard:
 def replay(found: list[tuple[float, object]], run: Callable[[object, bool], str], has_quick_way: bool = True,
            timer: Callable[[], float] = time.perf_counter) -> list[Heard]:
     """Transcribes the sentences one at a time, as if they came in live: a sentence that finishes while the model
-    is still busy waits. Like WhisperListener._transcribe_loop, a sentence that's waited over LATE seconds, or
+    is still busy waits. Like the live Transcriber, a sentence that's waited over LATE seconds, or
     has another one waiting behind it, goes the quick way, and one that's waited over TOO_LATE is skipped."""
     free = 0.0  # when the model is done with the sentence before
     heard = []
