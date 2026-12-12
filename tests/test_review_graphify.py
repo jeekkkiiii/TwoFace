@@ -192,3 +192,16 @@ async def test_close_kills_a_mod_request_still_working(cfg, monkeypatch):
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+async def test_poll_vote_failure_still_shows_the_message(cfg, monkeypatch):
+    d, _ = make(cfg, None)
+
+    def boom(user, text):
+        raise RuntimeError("bad poll")
+
+    monkeypatch.setattr(d.desk, "hear", boom)
+    viewer = next(n for n in d.roster if n not in ("Biscuit", "Nova", "Rex"))
+    await d.show(viewer, "first")
+    await d.show(viewer, "second")
+    assert [t for _, t in shown(d)] == ["first", "second"]

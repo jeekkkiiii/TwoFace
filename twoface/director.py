@@ -616,7 +616,10 @@ class Director:
         event = {"type": "chat", "id": next(self._msg_ids), "t": time.time(), "text": text, **v.public()}
         self.chat_log.append((time.time(), user, text))
         self.history.append(event)
-        self.desk.hear(user, text)
+        try:
+            self.desk.hear(user, text)
+        except Exception:  # a poll problem must not keep the message off screen or stop delivery
+            log.exception("Counting a poll vote")
         await self.hub.broadcast(event)
 
     # ---- status for the control panel ------------------------------------------------

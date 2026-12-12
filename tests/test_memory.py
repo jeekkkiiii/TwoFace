@@ -33,6 +33,11 @@ def test_empty_ignored():
     assert len(m.add("x" * 500, "typed")["text"]) == 200
 
 
+def test_cut_leaves_no_trailing_space():
+    m = Memory()
+    assert m.add("x" * 199 + " " + "y" * 100, "typed")["text"] == "x" * 199
+
+
 def test_parse_memory_line():
     batch = parse_reply("a: hi\nMEMORY: beat the boss", {"a"}, 140)
     assert batch.memory == "beat the boss"

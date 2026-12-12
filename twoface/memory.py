@@ -13,7 +13,7 @@ SOURCES = ("stream", "you", "typed")
 
 
 def _clean(text) -> str:
-    return re.sub(r"\s+", " ", str(text or "")).strip()[:MAX_CHARS]
+    return re.sub(r"\s+", " ", str(text or "")).strip()[:MAX_CHARS].rstrip()
 
 
 def _clock(seconds: float) -> str:
