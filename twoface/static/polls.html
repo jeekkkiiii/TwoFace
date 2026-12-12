@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TwoFace polls</title>
+<!--
+  Your mods' polls as an OBS dock: start one, end it early, watch the votes, take the result off stream.
+  OBS: Docks > Custom Browser Docks (View > Docks > Custom Browser Docks before OBS 30),
+  name it "Polls", URL http://localhost:8765/polls
+  Options in the URL: size (text size in px, default 13), controls=0 (the poll only, no buttons).
+  Deliberately plain like the chat dock: it's drawn inside OBS, so it should cost nothing.
+-->
+<style>
+  :root {
+    --bg: #0b0c10;
+    --raised: #1d1f2e;
+    --line: #26293b;
+    --text: #eceaf5;
+    --dim: #9a9db5;
+    --accent: #7c3aed;
+    --cyan: #22d3ee;
+    --warn: #f2b33d;
+    --bad: #f26d6d;
+    --size: 13px;
+    font-family: "Inter", "Segoe UI", Roboto, Arial, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font-size: var(--size); }
+  body { padding: 8px; display: flex; flex-direction: column; gap: 10px; }
+  [hidden] { display: none !important; }
+  button, input, select {
+    font: inherit; font-size: 12px; color: var(--text); background: var(--raised); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 8px;
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: #3a3f5c; }
+  button.go { background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  input { min-width: 0; width: 100%; }
+  #state { font-size: 11px; color: var(--dim); }
+  #state.warn { color: var(--warn); }
+
+  #card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  #card .top { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+  #card .q { font-weight: 700; flex: 1; overflow-wrap: anywhere; }
+  #card .left { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #card .left.done { color: var(--cyan); font-weight: 700; }
+  .opt { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 6px 0; }
+  .opt .count { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .opt .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+  .opt .bar div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--cyan)); }
+  .opt.win .label { color: var(--cyan); font-weight: 700; }
+  #card .foot { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  #card .foot .total { color: var(--dim); font-size: 11px; margin-right: auto; }
+  .empty { color: var(--dim); font-style: italic; }
+
+  #new { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--line); padding-top: 10px; }
+  #new h2 { margin: 0 0 2px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  #new .row { display: flex; gap: 5px; align-items: center; }
+  #new .row input { flex: 1; }
+  #msg { font-size: 11px; color: var(--dim); min-height: 1.2em; }
+  #msg.bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<div id="state">connecting...</div>
+
+<div id="card"><div class="empty">No poll yet. Start one below, or say "mods, poll: left or right".</div></div>
+
+<form id="new" autocomplete="off">
+  <h2>New poll</h2>
+  <input id="question" maxlength="100" placeholder="Question (optional)">
+  <input class="option" maxlength="40" placeholder="Option 1">
+  <input class="option" maxlength="40" placeholder="Option 2">
+  <input class="option" maxlength="40" placeholder="Option 3 (optional)">
+  <input class="option" maxlength="40" placeholder="Option 4 (optional)">
+  <div class="row">
+    <select id="seconds" title="How long the poll runs">
+      <option value="30">30 seconds</option>
+      <option value="60" selected>1 minute</option>
+      <option value="120">2 minutes</option>
+      <option value="180">3 minutes</option>
+      <option value="300">5 minutes</option>
+      <option value="600">10 minutes</option>
+    </select>
+    <button class="go" type="submit">Start poll</button>
+  </div>
+  <div id="msg"></div>
+</form>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const $ = (id) => document.getElementById(id);
+  const controls = params.get("controls") !== "0";
+  document.documentElement.style.setProperty("--size", Number(params.get("size") || 13) + "px");
+  if (!controls) $("new").hidden = true;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;  // text as text, never HTML
+    return e;
+  }
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+  let ws = null, running = false;
+  const send = (cmd) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(cmd)); };
+
+  function button(text, title, cmd) {
+    const b = el("button", "", text);
+    b.type = "button"; b.title = title; b.onclick = () => send(cmd);
+    return b;
+  }
+
+  function showPoll(ev) {
+    const card = $("card");
+    running = !!(ev.options && !ev.hidden && !ev.ended);
+    if (ev.hidden || !ev.options) {
+      card.replaceChildren(el("div", "empty", "No poll on stream. Start one below, or say \"mods, poll: left or right\"."));
+      $("state").textContent = "No poll running";
+      return;
+    }
+    const total = ev.votes.reduce((a, b) => a + b, 0);
+    const top = el("div", "top");
+    const left = el("span", "left" + (ev.ended ? " done" : ""),
+                    ev.ended ? (ev.winner ? ev.winner + " wins" : "It's a tie") : mmss(ev.left) + " left");
+    top.append(el("span", "q", ev.question || "Poll"), left);
+    const rows = ev.options.map((o, i) => {
+      const pct = total ? Math.round(100 * ev.votes[i] / total) : 0;
+      const row = el("div", "opt" + (ev.ended && ev.winner === o ? " win" : ""));
+      const bar = el("div", "bar"), fill = el("div");
+      fill.style.width = pct + "%"; bar.appendChild(fill);
+      row.append(el("span", "label", `${i + 1}. ${o}`), el("span", "count", `${ev.votes[i]} · ${pct}%`), bar);
+      return row;
+    });
+    const foot = el("div", "foot");
+    foot.appendChild(el("span", "total", `${total} vote${total === 1 ? "" : "s"}` + (ev.by ? ` · run by ${ev.by}` : "")));
+    if (controls && !ev.ended) foot.appendChild(button("End poll", "Close the poll now: the result goes up", { type: "poll_end" }));
+    if (controls && ev.ended) foot.appendChild(button("Hide result", "Take the result off stream", { type: "poll_hide" }));
+    card.replaceChildren(top, ...rows, foot);
+    $("state").textContent = ev.ended ? "Poll closed: the result stays on stream until the next poll" : "Poll running";
+  }
+
+  function note(text, bad) {
+    $("msg").textContent = text;
+    $("msg").className = bad ? "bad" : "";
+  }
+
+  $("new").onsubmit = (e) => {
+    e.preventDefault();
+    const options = [...document.querySelectorAll(".option")].map((i) => i.value.trim()).filter(Boolean);
+    if (options.length < 2) { note("A poll needs at least 2 options.", true); return; }
+    if (running) { note("A poll is already running: end it first.", true); return; }
+    send({ type: "poll_start", question: $("question").value.trim(), options, seconds: Number($("seconds").value) });
+    note("Starting...");
+  };
+
+  let retry = 500;
+  function connect() {
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=polls");
+    ws.onopen = () => { retry = 500; showPoll({ hidden: true }); $("state").classList.remove("warn"); };
+    ws.onmessage = (e) => {
+      const ev = JSON.parse(e.data);
+      if (ev.type === "poll") showPoll(ev);
+      else if (ev.type === "poll_result") {
+        if (!ev.ok) { note("Can't do that: " + ev.message, true); return; }
+        note("");
+        if (ev.started) {
+          $("question").value = "";
+          for (const i of document.querySelectorAll(".option")) i.value = "";
+        }
+      }
+    };
+    ws.onclose = () => {
+      $("state").textContent = "TwoFace isn't running. Reconnecting...";
+      $("state").classList.add("warn");
+      setTimeout(connect, retry); retry = Math.min(retry * 2, 5000);
+    };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

@@ -108,6 +108,12 @@
   #heard { height: 150px; }
   .line { line-height: 1.4; overflow-wrap: anywhere; }
   .line .n { font-weight: 700; }
+  .line .badge { display: inline-grid; place-items: center; width: 1.1em; height: 1.1em; border-radius: 3px;
+                 margin: 0 3px 0 0; font-size: inherit; vertical-align: -0.15em; }  /* not .sub's margins: that's also a heading */
+  .line .badge svg { width: 72%; height: 72%; fill: #fff; }
+  .line .badge.mod { background: #00ad03; }
+  .line .badge.vip { background: #c026d3; }
+  .line .badge.sub { background: #7c3aed; }
   .line .t { color: var(--dim); font-size: 11px; margin-right: 6px; }
   .line .src { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 1px 6px; margin-right: 6px;
                border-radius: 999px; color: var(--cyan); background: rgba(34, 211, 238, .14); }
@@ -132,6 +138,8 @@
   .sub { color: var(--dim); font-size: 12px; margin: 12px 0 6px; }
   .rem { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
   .rem .due { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .poll-head { justify-content: space-between; align-items: center; }
+  #mod-poll-hide { padding: 2px 8px; font-size: 12px; }
   .pbar { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 4px 0; }
   .pbar .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
   .pbar .bar div { height: 100%; background: linear-gradient(90deg, var(--purple), var(--cyan)); transition: width .4s ease; }
@@ -267,7 +275,11 @@
     <section id="mods-box">
       <h2>Mods</h2>
       <div class="team" id="mod-team"><span class="empty">No mods. Add some in Settings &gt; Mods.</span></div>
-      <div id="mod-poll" hidden><div class="sub" id="mod-poll-title">Poll</div><div id="mod-poll-bars"></div></div>
+      <div id="mod-poll" hidden>
+        <div class="row poll-head"><div class="sub" id="mod-poll-title">Poll</div>
+          <button id="mod-poll-hide" title="Take this result off stream" hidden>Hide</button></div>
+        <div id="mod-poll-bars"></div>
+      </div>
       <div id="mod-rems-wrap" hidden><div class="sub">Reminders</div><div id="mod-rems"></div></div>
       <p class="hint">Talk to them: "mods, emote only on", "mods, poll: left or right", "Nova, remind me in 20 minutes
         to drink water", or ask them anything. Lines that start with a mod's name or "mods," go to them.</p>
@@ -324,6 +336,11 @@
         Chat inside OBS, with quick controls: Docks &gt; Custom Browser Docks (View &gt; Docks in older OBS).
         Name it TwoFace, paste this URL, click Apply, then drag the dock where you like.
       </p>
+      <div class="row" style="margin-top:12px"><code id="polls-url"></code><button id="polls-copy">Copy</button></div>
+      <p class="hint">
+        Your mods' polls inside OBS: start one, end it, see the votes come in. Add it the same way as
+        another Custom Browser Dock, named Polls.
+      </p>
     </section>
   </div>
 </main>
@@ -342,6 +359,9 @@
   $("copy").onclick = () => navigator.clipboard.writeText(overlayUrl).then(() => { $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy", 1500); });
   let dockUrl = location.origin + "/dock";
   $("dock-url").textContent = dockUrl;
+  let pollsUrl = location.origin + "/polls";
+  $("polls-url").textContent = pollsUrl;
+  $("polls-copy").onclick = () => navigator.clipboard.writeText(pollsUrl).then(() => { $("polls-copy").textContent = "Copied"; setTimeout(() => $("polls-copy").textContent = "Copy", 1500); });
   $("dock-copy").onclick = () => navigator.clipboard.writeText(dockUrl).then(() => { $("dock-copy").textContent = "Copied"; setTimeout(() => $("dock-copy").textContent = "Copy", 1500); });
 
   // true if it was sent, false if TwoFace isn't connected
@@ -370,6 +390,20 @@
     box.appendChild(div);
     while (box.children.length > limit) box.firstElementChild.remove();
     if (stick) box.scrollTop = box.scrollHeight;
+  }
+  // Chat's badges: mods get the sword, like in the overlay and the OBS dock.
+  const BADGES = {
+    mod: '<svg viewBox="0 0 24 24"><g transform="rotate(45 12 12)"><path d="M12 1l2.2 3.2V15H9.8V4.2z"/><rect x="6.5" y="15" width="11" height="2.4" rx="1.2"/><rect x="10.9" y="17.4" width="2.2" height="3.6"/><circle cx="12" cy="22" r="1.5"/></g></svg>',
+    vip: '<svg viewBox="0 0 24 24"><path d="M12 2l9 8-9 12-9-12z"/></svg>',
+    sub: '<svg viewBox="0 0 24 24"><path d="M12 2l3 6.9 7.5.7-5.7 5 1.7 7.4L12 18.1 5.5 22l1.7-7.4-5.7-5 7.5-.7z"/></svg>',
+  };
+  const BADGE_NAMES = { mod: "Moderator", vip: "VIP", sub: "Subscriber" };
+  function badges(list) {
+    return (list || []).filter((k) => BADGES[k]).map((k) => {
+      const b = document.createElement("span"); b.className = "badge " + k; b.title = BADGE_NAMES[k];
+      b.innerHTML = BADGES[k];  // our own fixed icons, never chat's text
+      return b;
+    });
   }
   function span(cls, text, color) {
     const s = document.createElement("span"); if (cls) s.className = cls; s.textContent = text;
@@ -604,12 +638,14 @@
     }
   }
   setInterval(() => { if (reminders.length) drawReminders(); }, 1000);
+  $("mod-poll-hide").onclick = () => send({ type: "poll_hide" });
   function onPoll(ev) {
     $("mod-poll").hidden = !!ev.hidden || !ev.options;
     if (ev.hidden || !ev.options) return;
+    $("mod-poll-hide").hidden = !ev.ended;  // a finished poll stays on stream until the next one, or until hidden
     const total = ev.votes.reduce((a, b) => a + b, 0);
     $("mod-poll-title").textContent = (ev.question || "Poll") + " · " +
-      (ev.ended ? (ev.winner ? ev.winner + " wins" : "tie") : mmss(ev.left) + " left") + ` · ${total} votes`;
+      (ev.ended ? (ev.winner ? ev.winner + " wins" : "tie") : mmss(ev.left) + " left") + ` · ${total} vote${total === 1 ? "" : "s"}`;
     const bars = $("mod-poll-bars"); bars.replaceChildren();
     ev.options.forEach((o, i) => {
       const row = document.createElement("div"); row.className = "pbar";
@@ -640,8 +676,8 @@
       const ev = JSON.parse(e.data);
       if (["hello", "settings", "settings_result", "restarting"].includes(ev.type)) window.TwoFace.emit(ev);
       if (ev.type === "chat") {
-        appendLine($("chat"), [span("t", time(ev.t)), span("n", ev.name, ev.color), document.createTextNode(": "),
-                               withEmotes(ev.text)], 200);
+        appendLine($("chat"), [span("t", time(ev.t)), ...badges(ev.badges), span("n", ev.name, ev.color),
+                               document.createTextNode(": "), withEmotes(ev.text)], 200);
       } else if (ev.type === "emotes") {
         onEmotes(ev);
       } else if (ev.type === "clear") {
@@ -667,6 +703,7 @@
         if (ev.token) {
           overlayUrl = location.origin + "/overlay?token=" + encodeURIComponent(ev.token); $("url").textContent = overlayUrl;
           dockUrl = location.origin + "/dock?token=" + encodeURIComponent(ev.token); $("dock-url").textContent = dockUrl;
+          pollsUrl = location.origin + "/polls?token=" + encodeURIComponent(ev.token); $("polls-url").textContent = pollsUrl;
         }
         voiceEngine = ev.voice_engine; language = ev.language;
         fillCategories(ev.categories || []);

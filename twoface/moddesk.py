@@ -31,7 +31,6 @@ CANNED = {
     "cancel_reminder": ["reminder cancelled"], "remember": ["noted", "noted 📝", "got it, chat will remember"],
     "answer": ["can't check that right now, sorry", "can't check that one right now"],
 }
-POLL_HIDE_AFTER = 8  # seconds the result stays on the overlay
 
 
 def voice_keys() -> list[settings.Setting]:
@@ -111,7 +110,8 @@ class ModDesk:
         self.d = director
         self.apply_settings = apply_settings  # async (clean settings) -> None; set by the server
         self.poll: Poll | None = None
-        self._poll_hide_at = 0.0
+        # The last poll's result: stays on the overlay and the docks until the next poll starts (or you hide it).
+        self.result: dict | None = None
         self.reminders = Reminders()
         self.rng = random.Random()
         self._tasks: set[asyncio.Task] = set()
@@ -328,6 +328,7 @@ class ModDesk:
     async def start_poll(self, options: list[str], seconds: float, question: str, by: str) -> None:
         now = time.time()
         self.poll = Poll(options, seconds, question, by, now)
+        self.result = None  # the new poll takes the old result's place
         mods = {m["name"] for m in team_of(self.d.cfg)}
         voters = [n for n in self.d.crowd.here if n not in mods]
         self.poll.plan_silent(self.rng.sample(voters, k=int(len(voters) * self.rng.uniform(0.6, 0.9))), self.rng)
@@ -354,17 +355,14 @@ class ModDesk:
             else:
                 self.poll = None
                 winner = p.winner()
-                await self.d.hub.broadcast({"type": "poll", **p.public(now), "ended": True, "winner": winner})
-                self._poll_hide_at = now + POLL_HIDE_AFTER
+                self.result = {"type": "poll", **p.public(now), "ended": True, "winner": winner}
+                await self.d.hub.broadcast(self.result)
                 counts = "–".join(str(c) for c in sorted(p.tally(), reverse=True))
                 await self.d.hub.to_panels({"type": "log", "t": now, "level": "info", "text":
                                             f"Poll closed: {winner + ' wins' if winner else 'a tie'} ({counts})."})
                 await self.say(self._owner(p.by), f"poll's closed: {winner} wins {counts}" if winner
                                else f"poll's closed: it's a tie {counts}")
                 await self.push()
-        elif self._poll_hide_at and now >= self._poll_hide_at:
-            self._poll_hide_at = 0.0
-            await self.d.hub.broadcast({"type": "poll", "hidden": True})
         due = self.reminders.due(now)
         for r in due:
             who = self.d.cfg.streamer.name.strip() or "streamer"
@@ -373,6 +371,31 @@ class ModDesk:
             await self.say(self._owner(r["by"]), f"@{who} {r['text']} ⏰")
         if due:
             await self.push()
+
+    def poll_event(self) -> dict:
+        """What the overlay and the docks show: the running poll, else the last one's result, else nothing."""
+        if self.poll is not None:
+            return {"type": "poll", **self.poll.public(time.time())}
+        return self.result or {"type": "poll", "hidden": True}
+
+    async def hide_result(self) -> None:
+        """Takes the last poll's result off the overlay (the control panel's or the Polls dock's Hide)."""
+        if self.result is not None:
+            self.result = None
+            await self.d.hub.broadcast({"type": "poll", "hidden": True})
+            await self.push()
+
+    async def command(self, actions: list[dict]) -> str:
+        """The Polls dock's buttons: like saying it to the mods, and the polls mod answers in chat.
+        Returns what went wrong, or ""."""
+        team = team_of(self.d.cfg)
+        mod = self._who(team, None, "", actions) if team else {"name": "", "answer": "short"}
+        errors = await self._do(actions, mod, True)
+        if errors:
+            return errors[0]
+        if team:
+            await self.say(mod["name"], self._canned(actions, mod))
+        return ""
 
     def _owner(self, name: str) -> str:
         """The mod who set it, or the first mod if they've been removed since."""
@@ -391,7 +414,7 @@ class ModDesk:
         return {"type": "mods",
                 "team": [{"name": m["name"], "color": m["color"], "job": JOB_LABELS[m["job"]]}
                          for m in team_of(self.d.cfg)],
-                "poll": self.poll.public(now) if self.poll else None,
+                "poll": self.poll.public(now) if self.poll else self.result,
                 "reminders": self.reminders.public(now)}
 
     async def push(self) -> None:

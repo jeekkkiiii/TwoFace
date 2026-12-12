@@ -17,6 +17,9 @@ class StubDesk:
     def public(self):
         return {"type": "mods", "team": [], "poll": None, "reminders": []}
 
+    def poll_event(self):
+        return {"type": "poll", "hidden": True}
+
     async def push(self):
         pass
 
