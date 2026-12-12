@@ -151,7 +151,7 @@ The most useful settings, with their names in `config.toml`:
 | `voice.words` | Names and words chat should hear right: your games, friends, channel. Example: `["Elden Ring", "Malenia", "Sam"]`. Your name and "chat" are always included. |
 | `voice.whisper_model` | `auto` (default): the most accurate speech-to-text model that's quick where it runs (`large-v3-turbo` on an NVIDIA graphics card, otherwise `small`). Or name one: `tiny`, `base`, `small`, `medium`, `large-v3-turbo`. |
 | `performance.game_first` | `true` (default): your game and OBS go first. Speech-to-text stays off the graphics card and TwoFace runs at lower priority. `false`: speech-to-text uses an NVIDIA graphics card when it can. See [Keeping your game smooth](#keeping-your-game-smooth). |
-| `voice.engine` | `whisper` (local, private, hears every language), `qwen3` (a tryout: local Qwen3-ASR, see [Trying Qwen3-ASR](#trying-qwen3-asr-instead-of-whisper)), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
+| `voice.engine` | `whisper` (local, private, hears every language), `qwen3` (a tryout: local Qwen3-ASR, see [Trying Qwen3-ASR](#trying-qwen3-asr-instead-of-whisper)), `phonon` (a tryout: local Phonon-2, English only, see [Trying Phonon-2](#trying-phonon-2-instead-of-whisper)), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
 | `claude.model` | Which Claude model writes chat (see [Usage](#usage-and-costs)). |
 | `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
@@ -272,6 +272,37 @@ Start TwoFace again. The control panel shows which model is listening and where 
 
 To compare, look at `twoface.log`: each line says how long it took to transcribe ("Heard (…, 1.2s to transcribe)"). If it's often more than about 2 seconds, or it gets your words wrong more than Whisper did, set `voice.engine = "whisper"` again.
 
+### Trying Phonon-2 instead of Whisper
+
+`voice.engine = "phonon"` swaps Whisper for [Phonon-2](https://github.com/fermionresearch/phonon) from Fermion Research, a small, quick speech-to-text model: a compressed version of NVIDIA's Parakeet. Its makers report it's nearly as accurate as the full Parakeet model, which is 15 times its size. Like Qwen3-ASR, it's a tryout until it's been compared on real streams.
+
+- **English only.** If you speak another language, keep Whisper. With `voice.language = "auto"`, everything is heard as English.
+- **It needs a one-time install**, because it runs on PyTorch, a big download most people don't need. Close TwoFace, open a terminal in the TwoFace folder and run:
+
+  Windows:
+  ```
+  .venv\Scripts\python.exe -m pip install fermion-research
+  ```
+  Mac with Apple silicon (M1 or newer):
+  ```
+  .venv/bin/python -m pip install "fermion-research[mlx]"
+  ```
+  Intel Mac (only with Python 3.11 or 3.12):
+  ```
+  .venv/bin/python -m pip install fermion-research
+  ```
+  Linux (the CPU build of PyTorch first, so pip doesn't fetch the much bigger graphics card one):
+  ```
+  .venv/bin/python -m pip install --no-deps torch --index-url https://download.pytorch.org/whl/cpu
+  .venv/bin/python -m pip install fermion-research
+  ```
+  If you forget, the control panel shows the command for your PC. On a fresh Windows PC, if it then says `WinError 126`, install Microsoft's Visual C++ Redistributable (`vc_redist.x64.exe`).
+- **Downloads about 160 MB the first time** into the `models/` folder.
+- **On the CPU**, using at most 4 cores while `performance.game_first` is on, so your game and OBS keep the rest and the graphics card. (On a Mac with Apple silicon it runs on the Mac's graphics chip instead.) `voice.whisper_model` and `voice.device` don't apply to it.
+- **Punctuation and capitals**, and `voice.words` works like with Whisper (Phonon-2 uses the first 25).
+
+Compare it in `twoface.log` the same way as Qwen3-ASR. The Phonon-2 model is © Fermion Research, released under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) and based on NVIDIA's parakeet-tdt-0.6b-v3.
+
 ## Troubleshooting
 
 | Problem | Fix |
@@ -313,6 +344,7 @@ twoface/
   screen.py      screenshots from OBS or a monitor
   voice.py       mic → sentences → text with faster-whisper
   qwen3.py       the same with Qwen3-ASR (voice.engine = "qwen3")
+  phonon.py      the same with Phonon-2 (voice.engine = "phonon")
   server.py      the local web server for the overlay and the control panel
   static/        overlay.html, panel.html and dock.html (the chat dock inside OBS)
 ```

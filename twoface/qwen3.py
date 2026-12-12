@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from .config import ROOT
-from .voice import LANGUAGES, SAMPLE_RATE, _bare, clean_transcript, language_code
+from .voice import LANGUAGES, SAMPLE_RATE, _bare, clean_transcript, language_code, speech_only
 
 log = logging.getLogger("twoface.qwen3")
 
@@ -107,28 +107,11 @@ def load(cfg, report: Callable[[str], None]):
         return _model
 
 
-def _speech_only(audio):
-    """Only the parts of `audio` with talking in them (Silero VAD, the one Whisper's noise filter uses), or None
-    when there's no talking at all. Game sound and music on their own are then never transcribed."""
-    import numpy as np
-
-    try:
-        from faster_whisper.vad import VadOptions, get_speech_timestamps
-
-        parts = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=160), sampling_rate=SAMPLE_RATE)
-    except Exception as e:  # the filter is a nicety: without it, transcribe everything
-        log.debug("Speech filter unavailable (%s)", e)
-        return audio
-    if not parts:
-        return None
-    return np.concatenate([audio[p["start"]:p["end"]] for p in parts])
-
-
 def transcribe(model, audio, language: str, hints: str = "") -> str:
     """Text of what's said in `audio` ("" for nothing, noise or music).
     `language`: an English language name ("English") to listen for only that one, or "" for any.
     `hints`: names and words to expect, comma-separated, so they're spelled right."""
-    audio = _speech_only(audio)
+    audio = speech_only(audio)
     if audio is None or len(audio) < SAMPLE_RATE * 0.2:
         return ""
     stream = model.create_stream()

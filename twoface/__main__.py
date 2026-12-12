@@ -135,7 +135,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
                         f"Otherwise pick another port: set server.port in config.toml, or start with --port.")
 
     engine = str(cfg.voice.engine).lower()
-    if engine in ("whisper", "qwen3"):
+    if engine in ("whisper", "qwen3", "phonon"):
         from .voice import WhisperListener
 
         listener = WhisperListener(cfg, loop, director.on_speech)
