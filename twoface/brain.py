@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -574,6 +575,29 @@ class ClaudeBrain:
         self.status = message
         log.error(message)
 
+    async def ask(self, system: str, content: list[dict], timeout: float = 20) -> str | None:
+        """A one-off request (a mod reading your command): the reply's text, or None if it failed."""
+        if self.auth_failed:
+            return None
+        t0 = time.time()
+        try:
+            resp = await asyncio.wait_for(self.client.messages.create(
+                model=self.model, max_tokens=800, system=system,
+                messages=[{"role": "user", "content": content}],
+                output_config={"effort": "low"},
+            ), timeout=timeout)
+        except asyncio.TimeoutError:
+            log.info("A mod took too long to read that; using the fixed phrases.")
+            return None
+        except Exception as e:
+            self.usage.errors += 1
+            log.warning("A mod couldn't ask Claude (%s); using the fixed phrases.", getattr(e, "message", e))
+            return None
+        self.usage.add(self.model, resp.usage, time.time() - t0)
+        if getattr(resp, "stop_reason", "") == "refusal":
+            return None
+        return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+
 
 class DemoBrain:
     """No AI: canned lines with a little keyword matching. Good for testing the overlay for free."""
@@ -602,6 +626,10 @@ class DemoBrain:
 
     def refresh_prompt(self, cfg) -> None:
         """Canned lines have no instructions to rewrite."""
+
+    async def ask(self, system: str, content: list[dict], timeout: float = 20) -> str | None:
+        """No AI in demo mode: the mods use their fixed phrases."""
+        return None
 
     async def generate(self, ctx: Context) -> Batch | None:
         lo, hi = ctx.count
