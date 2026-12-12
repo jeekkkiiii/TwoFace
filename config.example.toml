@@ -133,11 +133,14 @@ password = ""
 [voice]
 # How chat hears you:
 #   "whisper" local speech-to-text on your PC (private, free; downloads its model on first run)
-#   "qwen3"   a tryout: local Qwen3-ASR 0.6B on the CPU instead of Whisper (about 880 MB on first run,
-#             about 30 languages; whisper_model and device below don't apply to it). See README.
-#   "phonon"  a tryout: local Phonon-2.5 on the CPU instead of Whisper (about 160 MB on first run, quick,
-#             25 languages, mostly European; needs a one-time install, see README; whisper_model and device
-#             don't apply to it).
+#   "cohere"  local Cohere Transcribe 2.0 nano on the CPU: fewer mistakes than Whisper, and quick
+#             (about 520 MB on first run, 14 languages). See README.
+#   "fluid"   local Fluid Speech Pro on the CPU: also more accurate than Whisper, and works out which
+#             language you speak by itself (about 800 MB on first run, 25 European languages). See README.
+#   "qwen3"   a tryout: local Qwen3-ASR 0.6B on the CPU (about 880 MB on first run, about 30 languages). See README.
+#   "phonon"  a tryout: local Phonon-2.5 on the CPU (about 160 MB on first run, quick, 25 languages,
+#             mostly European; needs a one-time install, see README).
+#             whisper_model and device below don't apply to cohere, fluid, qwen3 or phonon.
 #   "browser" open the control panel in Chrome or Edge and click "Start browser mic"
 #   "off"     chat doesn't listen (you can still type lines in the control panel)
 engine = "whisper"

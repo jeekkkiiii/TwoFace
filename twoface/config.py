@@ -45,7 +45,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "obs": {"host": "localhost", "port": 4455, "password": ""},
     "voice": {
-        "engine": "whisper",  # or "qwen3" (Qwen3-ASR on the CPU), "phonon" (Phonon-2.5 on the CPU), "browser", "off"
+        "engine": "whisper",  # or "cohere", "fluid", "qwen3", "phonon" (other models, on the CPU), "browser", "off"
         "mic": "",
         "whisper_model": "auto",  # the most accurate model that's quick on this PC
         "language": "auto",  # what Whisper listens for: "auto" = any language, worked out per sentence
