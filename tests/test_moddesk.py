@@ -169,8 +169,54 @@ async def test_poll_runs_and_posts_winner(cfg):
     assert end["ended"] and sum(end["votes"]) >= 1
     who, text = shown(d)[-1]
     assert who == "Nova" and "poll's closed" in text
-    await d.desk.tick(p.ends + 10)
+    # The result stays up until the next poll: it doesn't take itself off stream.
+    await d.desk.tick(p.ends + 600)
+    assert events(d, "poll")[-1] == end
+    assert d.desk.poll_event() == end and d.desk.public()["poll"] == end
+
+
+async def test_result_stays_until_next_poll(cfg):
+    d, _ = make(cfg, None)
+    await say(d, "mods, poll: left or right")
+    first = d.desk.poll
+    await d.desk.tick(first.ends + 1)
+    assert d.desk.poll_event()["ended"] and d.desk.poll_event()["options"] == ["left", "right"]
+    await say(d, "mods, poll: cats or dogs")
+    ev = d.desk.poll_event()
+    assert "ended" not in ev and ev["options"] == ["cats", "dogs"] and d.desk.result is None
+
+
+async def test_hide_result(cfg):
+    d, _ = make(cfg, None)
+    await say(d, "mods, poll: left or right")
+    await d.desk.tick(d.desk.poll.ends + 1)
+    await d.desk.hide_result()
     assert events(d, "poll")[-1] == {"type": "poll", "hidden": True}
+    assert d.desk.poll_event() == {"type": "poll", "hidden": True} and d.desk.public()["poll"] is None
+    n = len(d.hub.events)
+    await d.desk.hide_result()  # nothing up: nothing sent
+    assert len(d.hub.events) == n
+
+
+async def test_dock_command_starts_poll_and_polls_mod_answers(cfg):
+    d, _ = make(cfg, None)
+    assert await d.desk.command([{"do": "poll", "options": ["a", "b", "c"], "seconds": 30, "question": "pick"}]) == ""
+    assert d.desk.poll.options == ["a", "b", "c"] and d.desk.poll.by == "Nova"
+    assert shown(d)[-1][0] == "Nova"
+    err = await d.desk.command([{"do": "poll", "options": ["x", "y"], "seconds": 30, "question": ""}])
+    assert "already running" in err and d.desk.poll.options == ["a", "b", "c"]
+    assert await d.desk.command([{"do": "end_poll"}]) == ""
+    await d.desk.tick(d.desk.poll.ends + 0.1)
+    assert d.desk.poll is None and d.desk.result["ended"]
+    assert "no poll running" in await d.desk.command([{"do": "end_poll"}])
+    assert "2 to 4" in await d.desk.command([{"do": "poll", "options": ["solo"], "seconds": 30, "question": ""}])
+
+
+async def test_dock_command_without_mods(cfg):
+    cfg.mods.team = []
+    d, _ = make(cfg, None)
+    assert await d.desk.command([{"do": "poll", "options": ["a", "b"], "seconds": 30, "question": ""}]) == ""
+    assert d.desk.poll is not None and shown(d) == []
 
 
 async def test_reminder_fires(cfg):
@@ -203,3 +249,16 @@ async def test_batch_tells_chat_about_poll(cfg):
     await d.desk.start_poll(["a", "b"], 60, "which", "Nova")
     await d._one_batch()
     assert "A poll is running: which" in brain.seen[-1].poll
+
+
+async def test_all_job_takes_any_request(cfg):
+    base = {"color": "#FFFFFF", "answer": "short", "chatty": "rarely", "personality": "", "catchphrase": "",
+            "emote": "", "backstory": ""}
+    cfg.mods.team = [{**base, "name": "Rex", "job": "questions"}, {**base, "name": "Ace", "job": "all"},
+                     {**base, "name": "Nova", "job": "polls"}]
+    d, _ = make(cfg, None)
+    await say(d, "mods, emote only on")  # nobody's job is settings: the all-rounder takes it
+    assert d.emote_only is True and shown(d)[-1][0] == "Ace"
+    await say(d, "mods, poll: left or right")  # Nova's job is polls: she still comes first
+    assert shown(d)[-1][0] == "Nova"
+    assert {m["name"]: m["job"] for m in d.desk.public()["team"]}["Ace"] == "does everything"

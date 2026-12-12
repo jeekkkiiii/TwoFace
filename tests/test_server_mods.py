@@ -50,3 +50,48 @@ async def test_mods_by_voice_saved_to_config(real):
     import asyncio
     await asyncio.sleep(1.2)  # the quick-button saver writes after a second
     assert "emote_only = true" in path.read_text()
+
+
+async def test_polls_dock(real):
+    client, _, d = real
+    page = await client.get("/polls")
+    assert page.status == 200 and "role=polls" in await page.text()
+    ws = await client.ws_connect("/ws?role=polls")
+    await ws.send_json({"type": "poll_start", "question": "which", "options": ["left", "", "  ", 5, "right"], "seconds": 30})
+    ev = await first_of_type(ws, "poll")  # the poll goes up first, then the dock hears it worked
+    assert ev["question"] == "which" and ev["options"] == ["left", "right"] and ev["seconds"] == 30
+    ok = await first_of_type(ws, "poll_result")
+    assert ok["ok"] and ok["started"]
+    await ws.send_json({"type": "poll_start", "options": ["x", "y"], "seconds": "soon"})
+    assert "already running" in (await first_of_type(ws, "poll_result"))["message"]
+    await ws.send_json({"type": "poll_end"})
+    assert (await first_of_type(ws, "poll_result"))["ok"]
+    import time
+    await d.desk.tick(time.time() + 1)
+    assert (await first_of_type(ws, "poll"))["ended"]
+
+    # A dock or overlay opened later still gets the result: it stays until the next poll.
+    late = await client.ws_connect("/ws?role=polls")
+    assert (await first_of_type(late, "poll"))["ended"]
+    overlay = await client.ws_connect("/ws?role=overlay")
+    assert (await first_of_type(overlay, "poll"))["ended"]
+
+    await late.send_json({"type": "poll_hide"})
+    assert (await first_of_type(ws, "poll")) == {"type": "poll", "hidden": True}
+
+
+async def test_polls_dock_gets_no_chat(real):
+    client, _, d = real
+    ws = await client.ws_connect("/ws?role=polls")
+    await d.show(next(iter(d.roster)), "hello")
+    await d.desk.start_poll(["a", "b"], 30, "", "Nova")
+    assert (await first_of_type(ws, "poll"))["options"] == ["a", "b"]
+    import asyncio
+    seen = []
+    try:
+        while True:
+            msg = await asyncio.wait_for(ws.receive(), 0.3)
+            seen.append(msg.json()["type"])
+    except asyncio.TimeoutError:
+        pass
+    assert "chat" not in seen
