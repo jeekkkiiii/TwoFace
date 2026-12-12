@@ -357,3 +357,22 @@ async def test_people_in_voice(cfg, world):
 async def test_people_without_token(cfg, world):
     call, _, _ = make_call(cfg, token="", listen=False)
     assert await call.people() == []
+
+
+async def test_follows_you_to_another_server(cfg, world):
+    other = types.SimpleNamespace(id=2, name="Friend's server")
+    world.guild.id = 1
+    world.a.guild = world.b.guild = world.guild
+    c = Channel(3, "Lobby", [], world)
+    c.guild = other
+    other.voice_channels = [c]
+    world.a.members = [Member(ME, "Jeki")]
+    call, _, _ = make_call(cfg)
+    await settle(call)
+    world.clients[0].guilds.append(other)
+    world.a.members, c.members = [], [Member(ME, "Jeki"), Member(SAM, "Sam")]
+    await settle(call)
+    assert world.vcs[0].moves == [] and not world.vcs[0].connected
+    assert world.connects == [world.a, c] and world.vcs[1].connected
+    assert call.status == "Discord: in Lobby · hearing Sam"
+    await call.stop()

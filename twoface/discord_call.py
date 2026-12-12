@@ -331,6 +331,9 @@ class DiscordCall:
         with self._lock:
             self._cutter.ignore = {me} | ({bot_id} if bot_id is not None else set())
         vc = self._vc
+        if vc is not None and vc.is_connected() and _guild_id(vc.channel) != _guild_id(mine):
+            await self._leave()  # a voice connection belongs to one server: leave, then join on the new one
+            vc = None
         if vc is not None and vc.is_connected():
             if vc.channel.id != mine.id:
                 await vc.move_to(mine)
@@ -438,6 +441,10 @@ class DiscordCall:
         for line in lines:
             transcriber.put(line.audio, line.ended, partial(self.director.on_friend_speech, line.name), FRIEND,
                             hints=hints)
+
+
+def _guild_id(channel):
+    return getattr(getattr(channel, "guild", None), "id", None)
 
 
 def _name(member) -> str:
