@@ -118,7 +118,8 @@ class SubscriptionBrain:
         self.prompt_file = self.workdir / "chat-prompt.txt"
         self.ask_file = self.workdir / "mods-prompt.txt"  # the mods' instructions, for ask()
         self._ask_system = ""
-        self._ask_spare = None  # the next mod request's Claude Code, started ahead of time: (process, when)
+        self._ask_spare = None  # the next mod request's Claude Code, started ahead of time: (process, when, prompt)
+        self._asking: set = set()  # mod requests' Claude Codes that are working right now
         self.emotes = list(emotes)  # the emote names in the system prompt
         self.roster = roster
         self.prompt_file.write_text(build_system_prompt(cfg, roster, self.emotes), encoding="utf-8")
@@ -288,6 +289,7 @@ class SubscriptionBrain:
         if self._spare is not None:
             self._discard(self._spare[0])
             self._spare = None
+        self._drop_ask_spare()
         if self.stop_reason is None:
             log.warning("Stopped asking Claude: %s.", reason)
         self.stop_reason = reason
@@ -502,17 +504,27 @@ class SubscriptionBrain:
 
     async def _prepare_ask(self) -> None:
         """Starts the next mod request's Claude Code now, so a mod answers quickly. Waiting uses nothing."""
-        if self._ask_spare is not None or self.exe is None or self._closed or not self.ask_file.exists():
+        if (self._ask_spare is not None or self.exe is None or self._closed or self.auth_failed or self.stop_reason
+                or not self.ask_file.exists()):
             return
+        system = self._ask_system  # what the file says as this one starts and reads it
         try:
             proc = await self._spawn(self._ask_args())
         except Exception as e:
             log.debug("Couldn't start the mods' Claude Code ahead of time: %s", e)
             return
-        if self._closed or self._ask_spare is not None:
+        if self._closed:
+            proc.kill()
+        elif (self._ask_spare is not None or self.auth_failed or self.stop_reason
+              or system != self._ask_system):  # the instructions changed while it started
             self._discard(proc)
         else:
-            self._ask_spare = (proc, time.time())
+            self._ask_spare = (proc, time.time(), system)
+
+    def _drop_ask_spare(self) -> None:
+        spare, self._ask_spare = self._ask_spare, None
+        if spare is not None:
+            self._discard(spare[0])
 
     async def ask(self, system: str, content: list[dict], timeout: float = 20) -> str | None:
         """A one-off request (a mod reading your command): the reply's text, or None if it failed."""
@@ -525,7 +537,8 @@ class SubscriptionBrain:
             if spare is not None:
                 self._discard(spare[0])
         spare, self._ask_spare = self._ask_spare, None
-        if spare is not None and spare[0].returncode is None and time.time() - spare[1] < SPARE_MAX_AGE:
+        if (spare is not None and spare[0].returncode is None and time.time() - spare[1] < SPARE_MAX_AGE
+                and spare[2] == system):
             proc = spare[0]
         else:
             if spare is not None:
@@ -535,9 +548,13 @@ class SubscriptionBrain:
             except Exception as e:
                 log.warning("A mod couldn't start Claude Code (%s); using the fixed phrases.", e)
                 return None
+        if self._closed:  # TwoFace stopped while it started
+            proc.kill()
+            return None
         line = json.dumps({"type": "user", "message": {"role": "user", "content": content}})
         t0 = time.time()
         result = None
+        self._asking.add(proc)
 
         async def run():
             nonlocal result
@@ -558,11 +575,17 @@ class SubscriptionBrain:
         try:
             await asyncio.wait_for(run(), timeout=timeout)
         except (asyncio.TimeoutError, BrokenPipeError, ConnectionResetError):
-            proc.kill()
             log.info("A mod took too long to read that; using the fixed phrases.")
             return None
         finally:
-            self._in_background(self._prepare_ask())
+            self._asking.discard(proc)
+            if proc.returncode is None:  # timed out, or the request was cancelled
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            if not self._closed:
+                self._in_background(self._prepare_ask())
         if not result:
             return None
         self._count(result, time.time() - t0)
@@ -576,6 +599,10 @@ class SubscriptionBrain:
         ask, self._ask_spare = self._ask_spare, None
         if ask is not None and ask[0].returncode is None:
             ask[0].kill()
+        for proc in list(self._asking):  # mod requests still working: nobody will read their answers
+            if proc.returncode is None:
+                proc.kill()
+        self._asking.clear()
         spare, self._spare = self._spare, None
         if spare is not None and spare[0].returncode is None:
             spare[0].kill()
@@ -614,6 +641,7 @@ class SubscriptionBrain:
         if self._spare is not None:
             self._discard(self._spare[0])
             self._spare = None
+        self._drop_ask_spare()
         self.auth_failed = True
         self.status = message
         log.error(message)

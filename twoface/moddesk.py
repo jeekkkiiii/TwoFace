@@ -204,11 +204,30 @@ class ModDesk:
     async def _do(self, actions: list[dict], mod: dict, local: bool) -> list[str]:
         """Carries out the actions. Settings change all together or not at all. Returns what went wrong."""
         errors, changes = [], {}
-        for a in actions:
-            if a.get("do") == "set":
+        now = time.time()
+        reminding, ending = 0, False
+        for a in actions:  # check everything first, so nothing changes when part of it can't be done
+            do, err = a.get("do"), ""
+            if do == "set":
                 err = self._check_set(a, local, changes)
-                if err:
-                    errors.append(err)
+            elif do == "poll":
+                options = [str(o) for o in a.get("options") or [] if str(o).strip()]
+                if not 2 <= len(options) <= 4:
+                    err = "a poll needs 2 to 4 options"
+                elif self.poll is not None and now < self.poll.ends and not ending:
+                    err = "a poll is already running, end it first"
+            elif do == "end_poll":
+                ending = True
+                if self.poll is None:
+                    err = "there's no poll running"
+            elif do == "remind":
+                reminding += 1
+                err = self.reminders.problem(_num(a.get("seconds"), 0), str(a.get("text") or ""), reminding)
+            elif do == "cancel_reminder":
+                if not self.reminders.matching(str(a.get("text") or "")):
+                    err = "no reminder like that"
+            if err:
+                errors.append(err)
         if errors:
             return errors
         if changes:
@@ -216,7 +235,6 @@ class ModDesk:
                 await self.apply_settings(changes)
             else:
                 settings.apply(self.d.cfg, self.d, changes)
-        now = time.time()
         for a in actions:
             do = a.get("do")
             if do == "pause":
@@ -229,22 +247,14 @@ class ModDesk:
                 self.d.trigger_now()
             elif do == "poll":
                 options = [str(o) for o in a.get("options") or [] if str(o).strip()]
-                if not 2 <= len(options) <= 4:
-                    errors.append("a poll needs 2 to 4 options")
-                    continue
                 await self.start_poll(options, _num(a.get("seconds"), 60), str(a.get("question") or ""), mod["name"])
             elif do == "end_poll":
-                if self.poll is None:
-                    errors.append("there's no poll running")
-                else:
+                if self.poll is not None:
                     self.poll.ends = now  # the result goes up on the next tick, after this mod's reply
             elif do == "remind":
-                got = self.reminders.add(_num(a.get("seconds"), 0), str(a.get("text") or ""), mod["name"], now)
-                if isinstance(got, str):
-                    errors.append(got)
+                self.reminders.add(_num(a.get("seconds"), 0), str(a.get("text") or ""), mod["name"], now)
             elif do == "cancel_reminder":
-                if not self.reminders.cancel(str(a.get("text") or "")):
-                    errors.append("no reminder like that")
+                self.reminders.cancel(str(a.get("text") or ""))
             elif do == "remember":
                 await self.d.add_memory(str(a.get("text") or ""), "you")
         await self.push()

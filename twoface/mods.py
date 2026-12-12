@@ -167,13 +167,18 @@ SPEEDS = {"quiet": r"quiet|calm|slow(?:er)?|chill out", "busy": r"busy|busier|fa
           "normal": r"normal speed|regular speed"}
 DURATION = re.compile(r"\b(?:for|in)\s+(\d+|a|an|one|two|three|five|ten)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b",
                       re.I)
+UNITS = {"second": 1, "seconds": 1, "sec": 1, "secs": 1, "minute": 60, "minutes": 60, "min": 60, "mins": 60,
+         "hour": 3600, "hours": 3600, "hr": 3600, "hrs": 3600}
 NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "five": 5, "ten": 10}
 
 
 def _seconds(amount: str, unit: str) -> int:
+    """Raises ValueError for anything but seconds, minutes and hours: "2 months" isn't "2 minutes"."""
     n = NUMBERS.get(amount.lower()) or int(amount)
-    unit = unit.lower()
-    return n * (3600 if unit.startswith(("h",)) else 60 if unit.startswith("m") else 1)
+    per = UNITS.get(unit.lower())
+    if per is None:
+        raise ValueError(f"unknown unit {unit!r}")
+    return n * per
 
 
 def _poll(rest: str) -> dict | None:
@@ -193,6 +198,19 @@ def _poll(rest: str) -> dict | None:
     return {"do": "poll", "options": options, "seconds": seconds, "question": ""}
 
 
+def _switched_on(text: str, found: re.Match) -> bool:
+    """On or off, from the words right next to the setting's name, so "emote only on, no links" is on:
+    first the word just after it ("emote only off"), then the words before it in the same part of the
+    line ("turn off emote only", "no more glazing", "stop glazing")."""
+    after = re.match(r"\s*[:-]?\s*(\w+(?:'\w+)?)", text[found.end():])  # not past a comma: ", no links"
+    if after and ON.fullmatch(after.group(1)):
+        return True
+    if after and OFF.fullmatch(after.group(1)):
+        return False
+    before = re.split(r"[,.;!?]|\band\b|\bbut\b", text[:found.start()])[-1]
+    return not OFF.search(before)
+
+
 def fallback(rest: str) -> list[dict] | None:
     """The actions a line asks for, from fixed phrases, or None when it isn't one of them."""
     from .moods import MOODS
@@ -209,10 +227,11 @@ def fallback(rest: str) -> list[dict] | None:
     if m:
         amount, unit, what = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(5), m.group(6), m.group(4))
         try:
-            return [{"do": "remind", "seconds": _seconds(amount, unit), "text": rest.strip()[-len(what):].strip(" .")
-                     if m.group(1) else what.strip(" .")}]
-        except ValueError:
-            return None
+            seconds = _seconds(amount, unit)
+        except ValueError:  # "in 2 months", "in a while": out of range, so the mod says what's possible
+            seconds = 0
+        return [{"do": "remind", "seconds": seconds, "text": rest.strip()[-len(what):].strip(" .")
+                 if m.group(1) else what.strip(" .")}]
     m = re.search(r"\b(?:cancel|delete|forget|remove)\b(?: the| my)?\s*(.*?)\s*reminders?\b", text)
     if m:
         return [{"do": "cancel_reminder", "text": m.group(1).strip()}]
@@ -223,14 +242,14 @@ def fallback(rest: str) -> list[dict] | None:
     for key, pattern in SWITCHES.items():
         if re.search(pattern, text):
             # "emote only off" turns it off; "emote only" or "emote only on" turns it on.
-            return [{"do": "set", "key": key, "value": not OFF.search(text)}]
+            return [{"do": "set", "key": key, "value": _switched_on(text, re.search(pattern, text))}]
     if re.search(r"\b(no|normal|reset)\s+moods?\b|\bmoods? off\b", text):
         return [{"do": "set", "key": "chat.mood", "value": []}]
     moods = [name for name in MOODS if re.search(rf"\b{name}\b", text)]
     if moods and "mood" in text:
         return [{"do": "set", "key": "chat.mood", "value": moods}]
     for speed, pattern in SPEEDS.items():
-        if re.search(rf"\b(?:{pattern})\b", text) and re.search(r"\bchat\b|\bspeed\b|^make|^go\b|down|up", text):
+        if re.search(rf"\b(?:{pattern})\b", text) and re.search(r"\bchat\b|\bspeed\b|^make|^go\b|\bdown\b|\bup\b", text):
             return [{"do": "set", "key": "chat.speed", "value": speed}]
     return None
 
@@ -321,24 +340,35 @@ class Reminders:
         self.items: list[dict] = []
         self._ids = itertools.count(1)
 
-    def add(self, seconds: float, text: str, by: str, now: float) -> dict | str:
-        """The reminder, or why it can't be set."""
-        text = re.sub(r"\s+", " ", str(text or "")).strip()[:120]
-        if not text:
+    def problem(self, seconds: float, text: str, adding: int = 1) -> str:
+        """Why a reminder can't be set, or "" when it can. Changes nothing."""
+        if not re.sub(r"\s+", " ", str(text or "")).strip():
             return "remind you about what?"
         if not REMIND_MIN <= seconds <= REMIND_MAX:
             return "reminders go from 1 minute to 6 hours"
-        if len(self.items) >= MAX_REMINDERS:
+        if len(self.items) + adding > MAX_REMINDERS:
             return f"already holding {MAX_REMINDERS} reminders"
+        return ""
+
+    def add(self, seconds: float, text: str, by: str, now: float) -> dict | str:
+        """The reminder, or why it can't be set."""
+        err = self.problem(seconds, text)
+        if err:
+            return err
+        text = re.sub(r"\s+", " ", str(text or "")).strip()[:120]
         item = {"id": next(self._ids), "text": text, "by": by, "due": now + seconds}
         self.items.append(item)
         self.items.sort(key=lambda r: r["due"])
         return item
 
+    def matching(self, text: str) -> list[dict]:
+        """The reminders that mention `text` (all of them when it's empty)."""
+        words = set(re.findall(r"\w+", text.lower())) - {"the", "a", "my", "all", "reminder", "reminders"}
+        return [r for r in self.items if not words or words & set(re.findall(r"\w+", r["text"].lower()))]
+
     def cancel(self, text: str) -> bool:
         """Cancels the reminders that mention `text` (all of them when it's empty)."""
-        words = set(re.findall(r"\w+", text.lower())) - {"the", "a", "my", "all", "reminder", "reminders"}
-        hit = [r for r in self.items if not words or words & set(re.findall(r"\w+", r["text"].lower()))]
+        hit = self.matching(text)
         self.items = [r for r in self.items if r not in hit]
         return bool(hit)
 

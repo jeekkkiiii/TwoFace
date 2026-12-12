@@ -87,6 +87,9 @@ def _make_name(rng: random.Random, taken: set[str]) -> str:
     raise RuntimeError("could not generate a unique username")
 
 
+LINE_WORDS = {"note", "memory"}  # Claude's own reply lines, "NOTE: ..." and "MEMORY: ...", not viewers
+
+
 def build_roster(count: int, seed: int, regulars: list[dict], mods=()) -> list[Viewer]:
     """Your regulars, then generated viewers up to `count`, then your mods (on top of `count`)."""
     from .mods import mod_viewer
@@ -94,7 +97,7 @@ def build_roster(count: int, seed: int, regulars: list[dict], mods=()) -> list[V
     rng = random.Random(seed if seed else None)
     roster: list[Viewer] = []
     mod_names = {str(m.get("name", "")).lower() for m in mods}
-    taken: set[str] = set(mod_names)
+    taken: set[str] = set(mod_names) | LINE_WORDS  # a viewer called "Note" would read as a NOTE: line
 
     for i, reg in enumerate(regulars):
         name = str(reg.get("name", "")).strip()

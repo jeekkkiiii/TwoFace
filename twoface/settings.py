@@ -318,6 +318,8 @@ def _check(s: Setting, value: Any) -> Any:
             if not isinstance(name, str) or not (1 <= len(name.strip()) <= 25):
                 raise Invalid("Each regular needs a name of 1 to 25 characters.")
             name = name.strip()
+            if name.lower() in ("note", "memory"):
+                raise Invalid(f"\"{name}\" can't be a viewer's name: TwoFace uses it for chat's notes.")
             if name.lower() in names:
                 raise Invalid(f"{name} is in the list twice.")
             names.add(name.lower())

@@ -462,7 +462,7 @@ def _parse_json(text: str, names: set[str], limit: int) -> Batch | None:
         return None
     if not isinstance(data, dict):
         return None
-    batch = Batch(notes=_clean(str(data.get("notes") or ""), 200))
+    batch = Batch(notes=_clean(str(data.get("notes") or ""), 200), memory=_clean(str(data.get("memory") or ""), 200))
     for m in data.get("messages") or []:
         if isinstance(m, dict) and str(m.get("user", "")) in names:
             msg = _clean(str(m.get("text", "")), limit)
