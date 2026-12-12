@@ -150,6 +150,33 @@ TwoFace only treats a line as a mod command when you're talking *to* them, so "I
 
 Each mod command asks Claude once, using a little of your plan. In demo mode, or while TwoFace has stopped asking Claude to protect your plan, the mods only understand simple phrases like the examples above, and can't answer questions. From a phone or another device, voice commands can only change speed, mood, glazing, emote only and what you're streaming. Other settings have to be changed from the streaming PC.
 
+### 9. Hear your friends on Discord
+
+Playing with friends in a Discord voice channel? Chat can hear them too, like viewers of a duo or squad stream: they react to your friends by name, and answer a friend who talks to chat ("chat, is he trolling?"). You always come first: chat answers you before your friends, and mods only listen to you.
+
+It works with a Discord bot you make yourself (free, once). The bot joins the voice channel you're in, and Discord tells it who is talking, so names are never guessed. It only works in **server voice channels**: Discord doesn't let bots join DM or group DM calls.
+
+**Make the bot:**
+
+1. Go to [discord.com/developers/applications](https://discord.com/developers/applications) and click **New Application**. Name it, for example TwoFace.
+2. Open **Bot** on the left, click **Reset Token** and copy the token. Keep it secret: it's the bot's password. None of the "Privileged Gateway Intents" switches are needed.
+3. Open **OAuth2** on the left. Under **OAuth2 URL Generator** tick **bot**, then under **Bot Permissions** tick **View Channels** and **Connect**. Open the URL at the bottom and add the bot to your server. You need the Manage Server permission there; on a friend's server, they add it.
+
+**Set it up in TwoFace:**
+
+1. Open **Settings → Discord**, paste the token in **Bot token** and click **Save**.
+2. Join your voice channel in Discord, then turn on **Listen on Discord** (on the control panel, in Settings, or the **Discord** button in the OBS dock). The first time, TwoFace installs what it needs for Discord, which takes a minute.
+3. In **Settings → Discord → You on Discord**, pick yourself and click **Save**. No login is needed: the list shows who's in voice channels the bot can see (click **Refresh list** if you just joined). The bot ignores your Discord audio, since TwoFace already hears your mic.
+
+The bot then follows you: it joins your voice channel, moves when you move and leaves when you leave. Turning **Listen on Discord** off makes it leave the call. The control panel shows what it's doing, for example "Discord: in Gaming · hearing Sam, Alex", and **What chat heard** shows each friend's lines with their name.
+
+Good to know:
+
+- **Tell your friends.** What they say is turned into text and sent to Claude, the same as what you say. The bot sits in the channel where everyone can see it. No audio is saved.
+- **Wear headphones.** If your friends come through your speakers, your mic hears them too and chat thinks it was you.
+- **It costs nothing extra.** The bot runs inside TwoFace on your PC. Your friends' lines go through the same speech-to-text engine, with yours first, so there's no second copy in memory. When the PC is busy, friends' lines are dropped before yours. With the "browser" speech-to-text engine (or voice off), TwoFace loads Whisper for your friends.
+- Your friends' lines make each batch a bit longer, so they use a little more of your Claude plan.
+
 ## Try it free first
 
 Run `start.bat --demo` (or `./start.sh --demo`). Chat uses canned lines instead of Claude: it doesn't see your screen and only loosely reacts to what you say, but you can set up the overlay and check your mic without spending anything.
