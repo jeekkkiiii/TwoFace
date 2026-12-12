@@ -1,5 +1,6 @@
-"""Your friends in a Discord voice channel: a bot you made joins the channel you're in, hears each person
-separately (Discord says whose audio it is), and hands each friend's lines to the speech-to-text engine, after yours.
+"""Your friends in a Discord voice channel: a bot you made joins your voice channel when you type /silahkan in
+Discord (and leaves on /pulang), hears each person separately (Discord says whose audio it is), and hands each
+friend's lines to the speech-to-text engine, after yours.
 
 Uses py-cord, installed the first time you turn Listen on Discord on (see install_pycord)."""
 
@@ -133,22 +134,30 @@ def install_pycord() -> None:
 OFF = "Discord: off"
 NO_TOKEN = "Discord: not set up: add a bot token in Settings → Discord"
 INSTALLING = "Discord: installing Discord support (once)..."
-PICK_ME = "Discord: pick yourself in Settings → Discord"
-WAITING = ("Discord: waiting for you to join a voice channel (on a server the bot has been added to)")
+READY = "Discord: ready: type /silahkan in Discord"
+NO_COMMANDS = ("Discord: online, but Discord refused /silahkan: add the bot to your server again with "
+               "\"applications.commands\" ticked (see the README)")
 BAD_TOKEN = "Discord: Discord didn't accept the bot token"
 CONNECTING = "Discord: connecting..."
 RETRY = (5, 15, 60)  # seconds before logging in again after losing Discord
 
 
 class DiscordCall:
-    """The bot: logs in with your token, follows you (discord.me) into your voice channel, and hands each friend's
-    lines to the speech-to-text engine. Everything that goes wrong becomes `status`; chat carries on."""
+    """The bot: logs in with your token and waits. /silahkan from you (discord.me; whoever types it first becomes
+    you) brings it into your voice channel, where it hands each friend's lines to the speech-to-text engine. It
+    leaves on /pulang, when you leave that channel or when Listen on Discord goes off, and only comes back on
+    /silahkan. Everything that goes wrong becomes `status`; chat carries on.
 
-    def __init__(self, cfg, director, get_transcriber: Callable):
+    `remember_me(id)`: saves the first /silahkan caller as discord.me in config.toml."""
+
+    def __init__(self, cfg, director, get_transcriber: Callable, remember_me: Callable[[str], None] | None = None):
         self.cfg = cfg
         self.director = director
         self.get_transcriber = get_transcriber
+        self.remember_me = remember_me
         self.status = OFF
+        self._called: int | None = None  # the voice channel /silahkan called the bot into
+        self._commands_refused = False  # Discord wouldn't take /silahkan (bot added without applications.commands)
         self._client = None
         self._client_task: asyncio.Task | None = None
         self._token = ""  # the token the client logged in with
@@ -210,6 +219,52 @@ class DiscordCall:
                     out.append({"id": str(m.id), "name": _name(m), "channel": str(channel.name)})
         return out
 
+    async def silahkan(self, ctx) -> None:
+        """Someone typed /silahkan: join their voice channel if they're you."""
+        await ctx.defer(ephemeral=True)
+        author = ctx.author
+        if not self.cfg.discord.listen:
+            await ctx.respond("Listen on Discord is off in TwoFace.", ephemeral=True)
+            return
+        me = str(self.cfg.discord.me or "").strip()
+        if me and str(author.id) != me:
+            await ctx.respond(f"Only {self._name_of(int(me), ctx)} can call me in.", ephemeral=True)
+            return
+        channel = getattr(getattr(author, "voice", None), "channel", None)
+        if channel is None:
+            await ctx.respond("Join a voice channel first, then type /silahkan.", ephemeral=True)
+            return
+        if not me:
+            self.cfg.discord.me = str(author.id)
+            if self.remember_me is not None:
+                self.remember_me(str(author.id))
+        self._called = channel.id
+        await self._catch_up()
+        vc = self._vc
+        if vc is not None and vc.is_connected() and vc.channel.id == channel.id:
+            await ctx.respond(f"Listening in {channel.name}.", ephemeral=True)
+        else:
+            await ctx.respond("Couldn't join: " + self.status.removeprefix("Discord: "), ephemeral=True)
+
+    async def pulang(self, ctx) -> None:
+        """Someone typed /pulang: leave the call if they're you."""
+        await ctx.defer(ephemeral=True)
+        me = str(self.cfg.discord.me or "").strip()
+        if me and str(ctx.author.id) != me:
+            await ctx.respond(f"Only {self._name_of(int(me), ctx)} can send me away.", ephemeral=True)
+            return
+        self._called = None
+        await self._catch_up()
+        await ctx.respond("Bye!", ephemeral=True)
+
+    async def _catch_up(self) -> None:
+        """settings_changed_async, waiting for a round already running to finish too."""
+        await self.settings_changed_async()
+        for _ in range(300):
+            if not self._busy:
+                return
+            await asyncio.sleep(0.05)
+
     async def stop(self) -> None:
         self._stopping = True
         if self._retry is not None:
@@ -223,6 +278,7 @@ class DiscordCall:
         if self._stopping:
             return
         if not d.listen:
+            self._called = None  # back on, it waits for /silahkan again
             await self._leave()
             self.status = OFF
             return
@@ -241,12 +297,7 @@ class DiscordCall:
                 raise RuntimeError("Discord support didn't install: restart TwoFace and try again")
         if not await self._login(token):
             return
-        me = str(d.me or "").strip()
-        if not me:
-            await self._leave()
-            self.status = PICK_ME
-            return
-        await self._follow(int(me))
+        await self._stay()
 
     async def _login(self, token: str) -> bool:
         """Logged in with this token (logging in now if needed). False, with `status` set, if Discord said no."""
@@ -258,13 +309,38 @@ class DiscordCall:
         import discord
 
         self.status = CONNECTING
-        client = discord.Client(intents=discord.Intents.default(), loop=asyncio.get_running_loop())
+        client = discord.Bot(intents=discord.Intents.default(), loop=asyncio.get_running_loop(),
+                             auto_sync_commands=False)
         ready = asyncio.Event()
+
+        async def silahkan(ctx):
+            await self.silahkan(ctx)
+
+        async def pulang(ctx):
+            await self.pulang(ctx)
+
+        client.slash_command(name="silahkan", description="TwoFace joins your voice channel and hears your friends")(
+            silahkan)
+        client.slash_command(name="pulang", description="TwoFace leaves the voice channel")(pulang)
+
+        async def add_commands():
+            # Registered on each server the bot is on, so they show up straight away (global ones take an hour).
+            try:
+                await client.sync_commands(guild_ids=[g.id for g in client.guilds])
+                self._commands_refused = False
+            except Exception as e:  # noqa: BLE001  (Forbidden: added without applications.commands)
+                log.warning("Discord didn't take /silahkan: %s", e)
+                self._commands_refused = True
+            self.settings_changed()
 
         @client.event
         async def on_ready():
             ready.set()
-            self.settings_changed()
+            await add_commands()
+
+        @client.event
+        async def on_guild_join(guild):
+            await add_commands()
 
         @client.event
         async def on_voice_state_update(member, before, after):
@@ -321,23 +397,28 @@ class DiscordCall:
             return []
         return [c for g in list(getattr(client, "guilds", []) or []) for c in list(g.voice_channels)]
 
-    async def _follow(self, me: int) -> None:
-        mine = next((c for c in self._voice_channels() if any(m.id == me for m in c.members)), None)
+    async def _stay(self) -> None:
+        """In the channel /silahkan called the bot into while you're in it; otherwise out, waiting."""
+        me = str(self.cfg.discord.me or "").strip()
+        mine = None
+        if self._called is not None and me:
+            mine = next((c for c in self._voice_channels() if c.id == self._called), None)
+            if mine is not None and not any(m.id == int(me) for m in mine.members):
+                mine = None  # you left it: the bot goes too, until the next /silahkan
         if mine is None:
+            self._called = None
             await self._leave()
-            self.status = WAITING
+            self.status = NO_COMMANDS if self._commands_refused else READY
             return
+        me = int(me)
         bot_id = getattr(self._client.user, "id", None)
         with self._lock:
             self._cutter.ignore = {me} | ({bot_id} if bot_id is not None else set())
         vc = self._vc
-        if vc is not None and vc.is_connected() and _guild_id(vc.channel) != _guild_id(mine):
-            await self._leave()  # a voice connection belongs to one server: leave, then join on the new one
+        if vc is not None and vc.is_connected() and vc.channel.id != mine.id:
+            await self._leave()  # called into another channel (maybe on another server): leave, then join
             vc = None
-        if vc is not None and vc.is_connected():
-            if vc.channel.id != mine.id:
-                await vc.move_to(mine)
-        else:
+        if vc is None or not vc.is_connected():
             # Dropped by Discord, or py-cord still holds an old connection on this server: close it first.
             for old in (vc, getattr(getattr(mine, "guild", None), "voice_client", None)):
                 if old is not None:
@@ -345,12 +426,24 @@ class DiscordCall:
                         await old.disconnect(force=True)
                     except Exception:  # noqa: BLE001
                         pass
-            self._vc = vc = await mine.connect()
+            try:
+                self._vc = vc = await mine.connect()
+            except Exception:
+                self._called = None  # not tried again until the next /silahkan
+                raise
             vc.start_recording(self._make_sink())
         others = [_name(m) for m in mine.members if m.id != me and not getattr(m, "bot", False)]
         self._names = {m.id: _name(m) for m in mine.members}
         self.status = f"Discord: in {mine.name} · " + (f"hearing {', '.join(others)}" if others
                                                        else "nobody else here yet")
+
+    def _name_of(self, user_id: int, ctx) -> str:
+        """Your name on Discord, for "Only Jeki can call me in"."""
+        guild = getattr(ctx, "guild", None)
+        member = guild.get_member(user_id) if guild is not None and hasattr(guild, "get_member") else None
+        if member is None:
+            member = next((m for c in self._voice_channels() for m in c.members if m.id == user_id), None)
+        return _name(member) if member is not None else "the streamer"
 
     async def _leave(self) -> None:
         vc, self._vc = self._vc, None
@@ -441,10 +534,6 @@ class DiscordCall:
         for line in lines:
             transcriber.put(line.audio, line.ended, partial(self.director.on_friend_speech, line.name), FRIEND,
                             hints=hints)
-
-
-def _guild_id(channel):
-    return getattr(getattr(channel, "guild", None), "id", None)
 
 
 def _name(member) -> str:

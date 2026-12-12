@@ -156,21 +156,23 @@ Each mod command asks Claude once, using a little of your plan. In demo mode, or
 
 Playing with friends in a Discord voice channel? Chat can hear them too, like viewers of a duo or squad stream: they react to your friends by name, and answer a friend who talks to chat ("chat, is he trolling?"). You always come first: chat answers you before your friends, and mods only listen to you.
 
-It works with a Discord bot you make yourself (free, once). The bot joins the voice channel you're in, and Discord tells it who is talking, so names are never guessed. It only works in **server voice channels**: Discord doesn't let bots join DM or group DM calls.
+It works with a Discord bot you make yourself (free, once). You call it into your voice channel by typing **/silahkan** in Discord, and Discord tells it who is talking, so names are never guessed. It only works in **server voice channels**: Discord doesn't let bots join DM or group DM calls.
 
 **Make the bot:**
 
 1. Go to [discord.com/developers/applications](https://discord.com/developers/applications) and click **New Application**. Name it, for example TwoFace.
 2. Open **Bot** on the left, click **Reset Token** and copy the token. Keep it secret: it's the bot's password. None of the "Privileged Gateway Intents" switches are needed.
-3. Open **OAuth2** on the left. Under **OAuth2 URL Generator** tick **bot**, then under **Bot Permissions** tick **View Channels** and **Connect**. Open the URL at the bottom and add the bot to your server. You need the Manage Server permission there; on a friend's server, they add it.
+3. Open **OAuth2** on the left. Under **OAuth2 URL Generator** tick **bot** and **applications.commands**, then under **Bot Permissions** tick **View Channels** and **Connect**. Open the URL at the bottom and add the bot to your server. You need the Manage Server permission there; on a friend's server, they add it. Added the bot before /silahkan existed? Open a new URL with both ticked and add it again: it stays in the server and gets the commands.
 
 **Set it up in TwoFace:**
 
 1. Open **Settings → Discord**, paste the token in **Bot token** and click **Save**.
-2. Join your voice channel in Discord, then turn on **Listen on Discord** (on the control panel, in Settings, or the **Discord** button in the OBS dock). The first time, TwoFace installs what it needs for Discord, which takes a minute.
-3. In **Settings → Discord → You on Discord**, pick yourself and click **Save**. No login is needed: the list shows who's in voice channels the bot can see (click **Refresh list** if you just joined). The bot ignores your Discord audio, since TwoFace already hears your mic.
+2. Turn on **Listen on Discord** (on the control panel, in Settings, or the **Discord** button in the OBS dock). The first time, TwoFace installs what it needs for Discord, which takes a minute. The bot comes online and the control panel says "Discord: ready: type /silahkan in Discord".
+3. Join your voice channel in Discord, then type **/silahkan** in any text channel of that server (pick it from the list that pops up). The bot joins your voice channel and answers "Listening in …" (only you see its answers).
 
-The bot then follows you: it joins your voice channel, moves when you move and leaves when you leave. Turning **Listen on Discord** off makes it leave the call. The control panel shows what it's doing, for example "Discord: in Gaming · hearing Sam, Alex", and **What chat heard** shows each friend's lines with their name.
+The first person to type /silahkan becomes "you": it's saved in **Settings → Discord → You on Discord**, and after that only you can call the bot in or send it away. The bot ignores your Discord audio, since TwoFace already hears your mic. Set the wrong person? Pick "Not picked" there, click **Save**, and type /silahkan again.
+
+The bot stays in that channel until you type **/pulang**, leave the channel, or turn **Listen on Discord** off. It doesn't follow you to another channel: type /silahkan again there. The control panel shows what it's doing, for example "Discord: in Gaming · hearing Sam, Alex", and **What chat heard** shows each friend's lines with their name.
 
 Good to know:
 

@@ -199,8 +199,8 @@ SETTINGS: list[Setting] = [
        "From the Discord bot you made (see \"Hear your friends on Discord\" in the README). Stays on this PC.",
        "secret", "discord", True, maxlen=120, local_only=True),
     _s("discord.me", "You on Discord",
-       "Pick yourself, so the bot follows you into your voice channel and doesn't hear you twice "
-       "(TwoFace already hears your mic). No login needed: join a voice channel to show up in the list.",
+       "Only you can call the bot in with /silahkan, and it doesn't hear you twice (TwoFace already hears your mic). "
+       "Set by itself the first time you type /silahkan in Discord. Or pick yourself here; \"Not picked\" resets it.",
        "discord_me", "discord", True, blank=True),
 
     # Advanced

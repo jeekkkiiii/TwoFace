@@ -1,4 +1,4 @@
-"""The Discord call: each friend's audio cut into lines, and the bot that follows you (with a fake py-cord)."""
+"""The Discord call: each friend's audio cut into lines, and the bot you call in with /silahkan (with a fake py-cord)."""
 import numpy as np
 
 from twoface.discord_call import LineCutter, to_16k_mono
@@ -67,7 +67,6 @@ def test_resample():
 
 import asyncio  # noqa: E402
 import sys  # noqa: E402
-import time  # noqa: E402
 import types  # noqa: E402
 
 import pytest  # noqa: E402
@@ -77,11 +76,13 @@ from twoface.discord_call import DiscordCall  # noqa: E402
 from twoface.voice import FRIEND  # noqa: E402
 
 ME, BOT, SAM = 111111111111111111, 999999999999999999, 222222222222222222
+READY = "Discord: ready: type /silahkan in Discord"
 
 
 class Member:
     def __init__(self, id, name, bot=False):
         self.id, self.display_name, self.name, self.bot = id, name, name, bot
+        self.voice = None
 
 
 class VC:
@@ -111,7 +112,18 @@ class VC:
 
 class Channel:
     def __init__(self, id, name, members, world):
-        self.id, self.name, self.members, self.world = id, name, members, world
+        self.id, self.name, self.world = id, name, world
+        self.members = members
+
+    @property
+    def members(self):
+        return self._members
+
+    @members.setter
+    def members(self, members):
+        self._members = members
+        for m in members:  # what Discord says about each person: the channel they're in
+            m.voice = types.SimpleNamespace(channel=self)
 
     async def connect(self, **kw):
         if self.world.connect_error:
@@ -130,7 +142,8 @@ class World:
         self.connects, self.vcs, self.clients, self.connect_error = [], [], [], None
         self.a = Channel(1, "🔮 Public Jaccuzi", [], self)
         self.b = Channel(2, "Gaming", [], self)
-        self.guild = types.SimpleNamespace(name="Jeki's Jacuzzi", voice_channels=[self.a, self.b])
+        self.guild = types.SimpleNamespace(id=1, name="Jeki's Jacuzzi", voice_channels=[self.a, self.b])
+        self.a.guild = self.b.guild = self.guild
 
 
 def fake_discord(world):
@@ -144,9 +157,10 @@ def fake_discord(world):
         def default():
             return "default"
 
-    class Client:
+    class Bot:
         def __init__(self, **kw):
-            self.kw, self.handlers, self.closed = kw, {}, False
+            self.kw, self.handlers, self.commands, self.closed = kw, {}, {}, False
+            self.synced = []
             self.user = Member(BOT, "TwoFace", bot=True)
             self.guilds = [world.guild]
             world.clients.append(self)
@@ -154,6 +168,15 @@ def fake_discord(world):
         def event(self, fn):
             self.handlers[fn.__name__] = fn
             return fn
+
+        def slash_command(self, *, name, description, **kw):
+            def add(fn):
+                self.commands[name] = fn
+                return fn
+            return add
+
+        async def sync_commands(self, guild_ids=None, **kw):
+            self.synced.append(guild_ids)
 
         async def start(self, token):
             if token == "bad":
@@ -176,8 +199,22 @@ def fake_discord(world):
 
     sinks = types.ModuleType("discord.sinks")
     sinks.Sink = Sink
-    mod.LoginFailure, mod.Intents, mod.Client, mod.sinks = LoginFailure, Intents, Client, sinks
+    mod.LoginFailure, mod.Intents, mod.Bot, mod.sinks = LoginFailure, Intents, Bot, sinks
     return mod, sinks
+
+
+class Ctx:
+    """Someone typing a slash command."""
+
+    def __init__(self, author):
+        self.author, self.replies, self.deferred = author, [], False
+
+    async def defer(self, ephemeral=False):
+        self.deferred = ephemeral
+
+    async def respond(self, text, ephemeral=False):
+        assert ephemeral
+        self.replies.append(text)
 
 
 class FakeTranscriber:
@@ -213,12 +250,39 @@ def make_call(cfg, token="tok", me=str(ME), listen=True):
     cfg.discord.listen, cfg.discord.token, cfg.discord.me = listen, token, me
     t = FakeTranscriber()
     d = FakeDirector()
-    return DiscordCall(cfg, d, lambda: t), t, d
+    remembered = []
+    call = DiscordCall(cfg, d, lambda: t, remember_me=remembered.append)
+    call.remembered = remembered
+    return call, t, d
 
 
 async def settle(call):
     await call.settings_changed_async()
     await asyncio.sleep(0.05)
+
+
+async def command(world, name, who):
+    """`who` types /name in Discord. Returns what the bot said back."""
+    ctx = Ctx(who)
+    await world.clients[-1].commands[name](ctx)
+    await asyncio.sleep(0.05)
+    assert ctx.deferred
+    return ctx.replies
+
+
+def me_in(channel, *others):
+    me = Member(ME, "Jeki")
+    channel.members = [me, *others]
+    return me
+
+
+async def called_in(cfg, world, *others):
+    """Listening, with you and `others` in channel A, and the bot called in."""
+    me = me_in(world.a, *others)
+    call, t, d = make_call(cfg)
+    await settle(call)
+    assert await command(world, "silahkan", me) == ["Listening in 🔮 Public Jaccuzi."]
+    return call, t, d, me
 
 
 async def test_off_until_listen(cfg, world):
@@ -233,56 +297,122 @@ async def test_not_set_up_without_token(cfg, world):
     assert "add a bot token" in call.status and world.clients == []
 
 
-async def test_waits_until_you_are_picked(cfg, world):
-    world.a.members = [Member(ME, "Jeki"), Member(SAM, "Sam")]
+async def test_ready_until_called(cfg, world):
+    me_in(world.a, Member(SAM, "Sam"))
+    call, _, _ = make_call(cfg)
+    await settle(call)
+    assert world.connects == [] and call.status == READY
+    bot = world.clients[0]
+    assert set(bot.commands) == {"silahkan", "pulang"} and bot.synced == [[1]]
+    assert bot.kw["auto_sync_commands"] is False
+    await call.stop()
+
+
+async def test_ready_without_you_picked(cfg, world):
+    me_in(world.a)
     call, _, _ = make_call(cfg, me="")
     await settle(call)
-    assert world.connects == [] and "pick yourself" in call.status
+    assert world.connects == [] and call.status == READY
     await call.stop()
 
 
-async def test_follows_you_and_leaves(cfg, world):
-    world.a.members = [Member(ME, "Jeki"), Member(SAM, "Sam")]
-    call, _, _ = make_call(cfg)
-    await settle(call)
+async def test_silahkan_joins_your_channel(cfg, world):
+    call, _, _, _ = await called_in(cfg, world, Member(SAM, "Sam"))
     assert world.connects == [world.a]
     assert call.status == "Discord: in 🔮 Public Jaccuzi · hearing Sam"
-    world.a.members, world.b.members = [Member(SAM, "Sam")], [Member(ME, "Jeki")]
-    await settle(call)
-    assert world.vcs[0].moves == [world.b] and len(world.connects) == 1
-    world.b.members = []
-    await settle(call)
-    assert not world.vcs[0].connected and "waiting for you to join" in call.status
     await call.stop()
 
 
-async def test_not_on_your_server(cfg, world):
-    world.a.members = [Member(SAM, "Sam")]
+async def test_silahkan_not_in_voice(cfg, world):
     call, _, _ = make_call(cfg)
     await settle(call)
-    assert world.connects == [] and "waiting for you to join" in call.status
+    assert await command(world, "silahkan", Member(ME, "Jeki")) == [
+        "Join a voice channel first, then type /silahkan."]
+    assert world.connects == [] and call.status == READY
     await call.stop()
 
 
-async def test_toggle_off_on_quickly(cfg, world):
-    world.a.members = [Member(ME, "Jeki")]
+async def test_silahkan_from_a_friend(cfg, world):
+    sam = Member(SAM, "Sam")
+    me_in(world.a, sam)
     call, _, _ = make_call(cfg)
-    call.settings_changed()
+    await settle(call)
+    assert await command(world, "silahkan", sam) == ["Only Jeki can call me in."]
+    assert world.connects == [] and call.remembered == []
+    await call.stop()
+
+
+async def test_first_caller_becomes_you(cfg, world):
+    me = me_in(world.a, Member(SAM, "Sam"))
+    call, _, _ = make_call(cfg, me="")
+    await settle(call)
+    assert await command(world, "silahkan", me) == ["Listening in 🔮 Public Jaccuzi."]
+    assert call.remembered == [str(ME)] and cfg.discord.me == str(ME)
+    assert world.connects == [world.a] and call.status.endswith("hearing Sam")
+    await call.stop()
+
+
+async def test_listen_off_says_so(cfg, world):
+    me = me_in(world.a)
+    call, _, _ = make_call(cfg)
+    await settle(call)
     cfg.discord.listen = False
-    call.settings_changed()
+    assert await command(world, "silahkan", me) == ["Listen on Discord is off in TwoFace."]
+    assert world.connects == []
+    await call.stop()
+
+
+async def test_pulang_leaves(cfg, world):
+    call, _, _, me = await called_in(cfg, world)
+    assert await command(world, "pulang", me) == ["Bye!"]
+    assert not world.vcs[0].connected and call.status == READY
+    await settle(call)
+    assert len(world.connects) == 1
+    await call.stop()
+
+
+async def test_pulang_from_a_friend(cfg, world):
+    sam = Member(SAM, "Sam")
+    call, _, _, _ = await called_in(cfg, world, sam)
+    assert await command(world, "pulang", sam) == ["Only Jeki can send me away."]
+    assert world.vcs[0].connected
+    await call.stop()
+
+
+async def test_leaves_when_you_leave_and_stays_out(cfg, world):
+    sam = Member(SAM, "Sam")
+    call, _, _, me = await called_in(cfg, world, sam)
+    world.a.members, world.b.members = [sam], [me]
+    await settle(call)
+    assert not world.vcs[0].connected and world.vcs[0].moves == []
+    assert world.connects == [world.a] and call.status == READY
+    await call.stop()
+
+
+async def test_stays_while_friends_come_and_go(cfg, world):
+    sam = Member(SAM, "Sam")
+    call, _, _, me = await called_in(cfg, world)
+    world.a.members = [me, sam]
+    await settle(call)
+    assert world.vcs[0].connected and call.status.endswith("hearing Sam")
+    await call.stop()
+
+
+async def test_switch_off_on_needs_silahkan_again(cfg, world):
+    call, _, _, me = await called_in(cfg, world)
+    cfg.discord.listen = False
+    await settle(call)
+    assert not world.vcs[0].connected and call.status == "Discord: off"
     cfg.discord.listen = True
-    call.settings_changed()
-    for _ in range(50):
-        await asyncio.sleep(0.02)
-    live = [vc for vc in world.vcs if vc.connected]
-    assert len(live) == 1 and call.status.startswith("Discord: in")
+    await settle(call)
+    assert len(world.connects) == 1 and call.status == READY
+    assert await command(world, "silahkan", me) == ["Listening in 🔮 Public Jaccuzi."]
+    assert len(world.connects) == 2
     await call.stop()
 
 
 async def test_your_audio_and_the_bots_are_ignored(cfg, world):
-    world.a.members = [Member(ME, "Jeki"), Member(SAM, "Sam")]
-    call, t, _ = make_call(cfg)
-    await settle(call)
+    call, t, _, _ = await called_in(cfg, world, Member(SAM, "Sam"))
     sink = world.vcs[0].sink
     for who in (Member(ME, "Jeki"), Member(BOT, "TwoFace", bot=True), None):
         for pcm in frames(50):
@@ -293,9 +423,7 @@ async def test_your_audio_and_the_bots_are_ignored(cfg, world):
 
 
 async def test_friend_line_reaches_the_transcriber(cfg, world):
-    world.a.members = [Member(ME, "Jeki"), Member(SAM, "Sam")]
-    call, t, d = make_call(cfg)
-    await settle(call)
+    call, t, d, _ = await called_in(cfg, world, Member(SAM, "Sam"))
     sink = world.vcs[0].sink
     for pcm in frames(50):
         sink.write(types.SimpleNamespace(pcm=pcm), Member(SAM, "Sam"))
@@ -317,16 +445,17 @@ async def test_bad_token_stops_retrying(cfg, world):
 
 
 async def test_errors_become_status(cfg, world):
-    world.a.members = [Member(ME, "Jeki")]
+    me = me_in(world.a)
     world.connect_error = RuntimeError("boom")
     call, _, _ = make_call(cfg)
     await settle(call)
+    replies = await command(world, "silahkan", me)
+    assert replies and "boom" in replies[0]
     assert call.status.startswith("Discord: stopped:") and "boom" in call.status
     await call.stop()
 
 
 async def test_installs_once_when_missing(cfg, world, monkeypatch):
-    world.a.members = [Member(ME, "Jeki")]
     installed = []
     state = {"ready": False}
     monkeypatch.setattr(discord_call, "pycord_ready", lambda: state["ready"])
@@ -339,7 +468,7 @@ async def test_installs_once_when_missing(cfg, world, monkeypatch):
     call, _, _ = make_call(cfg)
     await settle(call)
     await settle(call)
-    assert installed == [1] and call.status.startswith("Discord: in")
+    assert installed == [1] and call.status == READY
     await call.stop()
 
 
@@ -359,20 +488,41 @@ async def test_people_without_token(cfg, world):
     assert await call.people() == []
 
 
-async def test_follows_you_to_another_server(cfg, world):
+async def test_commands_refused(cfg, world):
+    async def refuse(self, **kw):
+        raise RuntimeError("403 Forbidden: Missing Access")
+
+    sys.modules["discord"].Bot.sync_commands = refuse  # the bot was added without applications.commands
+    call, _, _ = make_call(cfg)
+    me_in(world.a)
+    await settle(call)
+    assert "applications.commands" in call.status and world.connects == []
+    await call.stop()
+
+
+async def test_new_server_gets_the_commands(cfg, world):
+    call, _, _ = make_call(cfg)
+    await settle(call)
+    bot = world.clients[0]
+    other = types.SimpleNamespace(id=2, name="Friend's server", voice_channels=[])
+    bot.guilds.append(other)
+    await bot.handlers["on_guild_join"](other)
+    assert bot.synced == [[1], [1, 2]]
+    await call.stop()
+
+
+async def test_called_in_on_another_server(cfg, world):
     other = types.SimpleNamespace(id=2, name="Friend's server")
-    world.guild.id = 1
-    world.a.guild = world.b.guild = world.guild
     c = Channel(3, "Lobby", [], world)
     c.guild = other
     other.voice_channels = [c]
-    world.a.members = [Member(ME, "Jeki")]
-    call, _, _ = make_call(cfg)
-    await settle(call)
+    call, _, _, me = await called_in(cfg, world)
     world.clients[0].guilds.append(other)
-    world.a.members, c.members = [], [Member(ME, "Jeki"), Member(SAM, "Sam")]
+    world.a.members = []
+    c.members = [me, Member(SAM, "Sam")]
     await settle(call)
-    assert world.vcs[0].moves == [] and not world.vcs[0].connected
+    assert not world.vcs[0].connected  # you left the channel it was called to
+    assert await command(world, "silahkan", me) == ["Listening in Lobby."]
     assert world.connects == [world.a, c] and world.vcs[1].connected
     assert call.status == "Discord: in Lobby · hearing Sam"
     await call.stop()

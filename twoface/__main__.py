@@ -158,7 +158,11 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
 
     from .discord_call import DiscordCall
 
-    call = DiscordCall(cfg, director, get_transcriber)
+    def remember_me(user_id: str) -> None:  # the first /silahkan in Discord: that's you, saved for next time
+        if hub.saver is not None:
+            hub.saver.queue({"discord.me": user_id})
+
+    call = DiscordCall(cfg, director, get_transcriber, remember_me)
     director.call = call
     call.settings_changed()
 

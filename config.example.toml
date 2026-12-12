@@ -211,8 +211,8 @@ branch = "main"
 listen = false
 # The token of the Discord bot you made. Keep it secret: it's the bot's password.
 token = ""
-# Your Discord account's ID, so the bot follows you and doesn't hear you twice. Easiest: pick yourself
-# in Settings > Discord.
+# Your Discord account's ID: only you can call the bot in, and it doesn't hear you twice. Set by itself the
+# first time you type /silahkan in Discord (or pick yourself in Settings > Discord).
 me = ""
 
 [server]
