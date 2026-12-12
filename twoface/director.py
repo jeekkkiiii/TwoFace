@@ -16,7 +16,7 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[\w']+", text.lower()))
 
 
-from .brain import SPEEDS, Batch, Context, DemoBrain, batch_size
+from .brain import FRIEND_MARK, SPEEDS, Batch, Context, DemoBrain, batch_size
 from . import categories
 from .chatstyle import (DEFAULT_EMOTES, GROUP_OF, fix_emotes, is_repeat, overused, sounds_scripted, tidy,
                         wave_echo, wave_token)
@@ -70,6 +70,7 @@ MEMORY_EVERY = 180  # seconds: a new memory from the stream this often (when som
 REPEAT_WINDOW = 40  # a message saying the same as one of the last this many is dropped
 TYPING = 0.035  # seconds per character: a long message takes longer to type than "W"
 MAX_TYPING = 3.5
+FRIEND_WAIT = 3  # seconds: a friend talking to chat is answered this much later than you would be
 BURST = 2  # a "just watching" batch shows its first few reactions straight away, then spreads out the rest
 
 
@@ -95,7 +96,8 @@ class Director:
 
         self.chat_log: deque[tuple[float, str, str]] = deque(maxlen=30)  # (time, user, text) of what's been shown
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
-        self.transcript: deque[tuple[float, str, str, bool]] = deque(maxlen=50)  # (time, text, "you", to chat)
+        # (time, text, who, to chat): who is "you" or a friend's name in your Discord call
+        self.transcript: deque[tuple[float, str, str, bool]] = deque(maxlen=50)
         self.notes: deque[tuple[float, str]] = deque(maxlen=10)
         self.memory = Memory()  # the memory box
         from .moddesk import ModDesk
@@ -108,6 +110,10 @@ class Director:
         self._last_sent_at = 0.0
 
         self._speech: list[str] = []
+        self._friends: list[tuple[str, str, bool]] = []  # (name, text, to chat): friends' lines for the next batch
+        self._friend_to_chat = False  # a friend talked to chat: answer them (after you)
+        self._pending_since = 0.0  # when the oldest line not yet in a batch was said (0: none)
+        self.call = None  # the Discord call (discord_call.DiscordCall), set at launch
         self._to_chat = False  # the waiting speech was said to chat, so answer soon
         self._chat_until = 0.0  # until then, what you say is a follow-up in a conversation with chat
         self._last_due = 0.0  # when the latest message of the current batch is due on screen
@@ -164,8 +170,27 @@ class Director:
         await self.hub.to_panels({"type": "transcript", "text": text, "t": now, "source": "you", "to_chat": to_chat})
         self._heard(text, to_chat)
 
+    async def on_friend_speech(self, name: str, text: str) -> None:
+        """A line a friend said in your Discord call. Chat hears it; only a line said to chat is answered, and
+        after yours. Friends never command the mods and never open your follow-up window."""
+        text = text.strip()
+        if not text:
+            return
+        now = time.time()
+        to_chat = bool(TO_CHAT.search(text))
+        self.transcript.append((now, text, name, to_chat))
+        await self.hub.to_panels({"type": "transcript", "text": text, "t": now, "source": name, "to_chat": to_chat})
+        self._friends.append((name, text, to_chat))
+        del self._friends[:-10]
+        self._pending_since = self._pending_since or now
+        if to_chat:
+            self._friend_to_chat = True
+        if self.cfg.chat.react_to_voice:
+            self._wake.set()
+
     def _heard(self, text: str, to_chat: bool) -> None:
         """Chat reacts to this line in an upcoming batch."""
+        self._pending_since = self._pending_since or time.time()
         self._speech.append(text)
         del self._speech[:-10]  # while paused, keep only the latest lines
         if to_chat:
@@ -287,6 +312,10 @@ class Director:
             return max(min_gap - since, self._hold_until - time.time())
         elif self._speech and self.cfg.chat.react_to_voice:
             due = min_gap if self._to_chat else max(min_gap, float(self.cfg.chat.talk_gap))
+            if self._friend_to_chat and not self._to_chat:
+                due = min(due, min_gap + FRIEND_WAIT)
+        elif self._friend_to_chat and self.cfg.chat.react_to_voice:
+            due = min_gap + FRIEND_WAIT
         else:
             due = self._interval()
         return due - since
@@ -306,7 +335,9 @@ class Director:
         while True:
             if self.paused:
                 self._speech.clear()
-                self._to_chat = self._force = False
+                self._friends.clear()
+                self._pending_since = 0.0
+                self._to_chat = self._force = self._friend_to_chat = False
                 self._wake.clear()
                 try:
                     await asyncio.wait_for(self._wake.wait(), timeout=0.5)
@@ -354,13 +385,24 @@ class Director:
 
     async def _one_batch(self) -> None:
         speech, self._speech = self._speech, []
-        # What you said before this batch, so Claude sees the conversation, not only chat's side of it.
-        said_before = list(self.transcript)[:len(self.transcript) - len(speech)]
+        friends, self._friends = self._friends, []
+        # What was said before this batch, so Claude sees the conversation, not only chat's side of it.
+        since = self._pending_since or float("inf")
+        said_before = [e for e in self.transcript if e[0] < since]
+        self._pending_since = 0.0
         to_chat = bool(speech) and self._to_chat
-        self._to_chat = self._force = False
-        # "voice": you talked to chat, they answer. "talk": you talked, but not to chat, so they just
-        # watch and react like viewers of a video. "ambient": you're quiet.
-        trigger = ("voice" if to_chat else "talk") if speech else "ambient"
+        friend_to_chat = self._friend_to_chat and any(c for _, _, c in friends)
+        self._to_chat = self._force = self._friend_to_chat = False
+        # "voice": you talked to chat, they answer. "friend": a friend in your Discord call talked to chat (you
+        # didn't), they answer them. "talk": someone talked, but not to chat, so they just watch and react like
+        # viewers of a video. "ambient": nobody talked.
+        if to_chat:
+            trigger = "voice"
+        elif friend_to_chat:
+            trigger = "friend"
+        else:
+            trigger = "talk" if speech or friends else "ambient"
+        answer = trigger in ("voice", "friend")
 
         # Just watching: a smaller picture is plenty, so ask for only that much (less work for OBS).
         size = int(self.cfg.screen.max_size) if speech else int(self.cfg.screen.ambient_max_size)
@@ -376,11 +418,11 @@ class Director:
             # Just watching: a smaller picture is plenty to react to what's on screen.
             image = shrink(image, int(self.cfg.screen.ambient_max_size))
         # A still screen with nobody talking: slow down, like real chat on a BRB screen.
-        self._idle = self._idle + 1 if (skipped == "unchanged" and not speech) else 0
+        self._idle = self._idle + 1 if (skipped == "unchanged" and not speech and not friends) else 0
         talk_gap = max(float(self.cfg.chat.min_gap), float(self.cfg.chat.talk_gap))
-        if to_chat:
+        if answer:
             spread, count = 0.0, batch_size(self.speed, True, 0)  # answers come right away
-        elif speech:
+        elif speech or friends:
             # Just watching while you talk: a few reactions spread over the gap, like a batch while you're quiet.
             spread, count = talk_gap * 0.9, batch_size(self.speed, False, talk_gap)
         else:
@@ -414,6 +456,7 @@ class Director:
             memories=self.memory.texts(),
             want_memory=time.time() - self._last_memory_at >= MEMORY_EVERY,
             poll=self.desk.poll_text(),
+            friends=friends,
         )
         self._begin(trigger, spread, ctx.count)
         if getattr(self.brain, "streams", False):
@@ -468,7 +511,9 @@ class Director:
         since = time.time() - TALK_WINDOW
         if chat:
             since = max(since, chat[0][0] - 5)
-        talk = [(t, "", text) for t, text, _, _ in said_before if t >= since][-TALK_LINES:]
+        # Friends in your Discord call show as FRIEND_MARK + their name, so the prompt can tell them apart.
+        talk = [(t, "" if who == "you" else FRIEND_MARK + who, text)
+                for t, text, who, _ in said_before if t >= since][-TALK_LINES:]
         return [(t - self.started, who, text) for t, who, text in sorted(chat + talk, key=lambda x: x[0])]
 
     def _emote_names(self) -> set[str]:
@@ -502,7 +547,7 @@ class Director:
 
     def _begin(self, trigger: str, spread: float, count: tuple[int, int]) -> None:
         self._last_due = time.time()
-        self._cur = {"bid": next(self._batch_ids), "voice": trigger == "voice", "count": count, "n": 0,
+        self._cur = {"bid": next(self._batch_ids), "voice": trigger in ("voice", "friend"), "count": count, "n": 0,
                      "span": max(4.0, spread or float(self.cfg.chat.ambient_interval) * 0.9),
                      "start": 0.0, "last": 0.0, "cursor": 0.0, "leftovers": [], "texts": [],
                      "waves": {}, "echoed": set(), "by": {}}
@@ -640,6 +685,8 @@ class Director:
             "moods": self.moods,
             "glaze": self.glaze,
             "emote_only": self.emote_only,
+            "discord": self.call.status if self.call is not None else "",
+            "discord_listen": bool(getattr(getattr(self.cfg, "discord", None), "listen", False)),
             "category": self.category,
             "uptime": time.time() - self.started,
             "calls": u.calls,
