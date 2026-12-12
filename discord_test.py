@@ -258,9 +258,14 @@ def main() -> None:
             print("Listening" + (" (the call is end-to-end encrypted, as Discord calls are now)" if encrypted else "")
                   + ". Talk, and have your friends talk. Press Ctrl+C to stop.\n", flush=True)
             asyncio.create_task(nothing_heard_hint())
-        except Exception as e:
+        except (discord.Forbidden, asyncio.TimeoutError) as e:
             print(f"Couldn't join the voice channel: {e!r}", flush=True)
             print("Check that the bot has the View Channels and Connect permissions for that channel.", flush=True)
+        except Exception:
+            import traceback
+
+            print("Couldn't join the voice channel. Send Claude this:", flush=True)
+            traceback.print_exc()
         finally:
             state["joining"] = False
 
@@ -296,29 +301,37 @@ def main() -> None:
         elif before.channel == vc.channel and after.channel != vc.channel:
             print(f"-- {member.display_name} left the channel", flush=True)
 
-    async def run() -> None:
-        try:
-            await client.start(token)
-        finally:
-            vc, listener = state["vc"], state["listener"]
-            if vc is not None:
-                try:
-                    if vc.is_recording():
-                        vc.stop_recording()
-                    await vc.disconnect(force=True)
-                except Exception:
-                    pass
-            if not client.is_closed():
-                await client.close()
-            if listener is not None:
-                listener.stop.set()
-                listener.flush()
+    async def shut_down() -> None:
+        vc, listener = state["vc"], state["listener"]
+        if vc is not None:
+            try:
+                if vc.is_recording():
+                    vc.stop_recording()
+                await vc.disconnect(force=True)
+            except Exception:
+                pass
+        if not client.is_closed():
+            await client.close()
+        if listener is not None:
+            listener.stop.set()
+            listener.flush()
 
+    # Everything runs on the client's own event loop: py-cord picks one when the Client is made and starts its
+    # voice connection there, so running it with asyncio.run() (a new loop) breaks joining a voice channel.
+    loop = client.loop
+    bad_token = False
     try:
-        asyncio.run(run())
+        loop.run_until_complete(client.start(token))
     except KeyboardInterrupt:
         pass
     except discord.LoginFailure:
+        bad_token = True
+    finally:
+        try:
+            loop.run_until_complete(shut_down())
+        except KeyboardInterrupt:
+            pass
+    if bad_token:
         sys.exit("Discord didn't accept that token. Copy it again from the Bot page (Reset Token).")
     listener = state["listener"]
     if jobs is not None:
