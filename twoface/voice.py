@@ -1,5 +1,5 @@
 """Listens to the microphone and turns what you say into text with local Whisper (or Qwen3-ASR, see qwen3.py, or
-Phonon-2, see phonon.py)."""
+Phonon-2.5, see phonon.py)."""
 
 from __future__ import annotations
 
@@ -222,7 +222,7 @@ def _bare(text: str) -> str:
 
 def speech_only(audio):
     """Only the parts of `audio` with talking in them, or None when there's no talking at all, for Qwen3-ASR and
-    Phonon-2 (Silero VAD, the filter Whisper uses on itself). Game sound and music alone are then never transcribed."""
+    Phonon-2.5 (Silero VAD, the filter Whisper uses on itself). Game sound and music alone are then never transcribed."""
     import numpy as np
 
     try:
@@ -331,7 +331,7 @@ class Segmenter:
 
 class WhisperListener:
     """Runs on its own threads; hands finished sentences to `on_text` on the asyncio loop.
-    voice.engine "qwen3" uses Qwen3-ASR and "phonon" Phonon-2 instead of Whisper for the text; everything else is the
+    voice.engine "qwen3" uses Qwen3-ASR and "phonon" Phonon-2.5 instead of Whisper for the text; everything else is the
     same."""
 
     def __init__(self, cfg, loop: asyncio.AbstractEventLoop, on_text: Callable[[str], Awaitable[None]]):
@@ -349,7 +349,7 @@ class WhisperListener:
         self.engine = str(cfg.voice.engine).strip().lower()
         self.qwen = self.engine == "qwen3"
         self.phonon = self.engine == "phonon"
-        self.name = "Qwen3-ASR" if self.qwen else "Phonon-2" if self.phonon else "Whisper"
+        self.name = "Qwen3-ASR" if self.qwen else "Phonon-2.5" if self.phonon else "Whisper"
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="whisper", daemon=True).start()
@@ -376,7 +376,7 @@ class WhisperListener:
             try:
                 import fermion  # noqa: F401
             except (ImportError, OSError) as e:
-                self.status = (f"Phonon-2 isn't installed ({e}). Close TwoFace, open a terminal in the TwoFace folder "
+                self.status = (f"Phonon-2.5 isn't installed ({e}). Close TwoFace, open a terminal in the TwoFace folder "
                                f"and run: {phonon.install_command()}")
                 log.error(self.status)
                 return
@@ -429,9 +429,10 @@ class WhisperListener:
         if self.phonon:
             from . import phonon
 
-            if phonon.not_english(self.cfg):
-                self.status += ". Phonon-2 only understands English: for other languages, use Whisper"
-                log.warning("voice.language is %s, but Phonon-2 only understands English.", self.cfg.voice.language)
+            lang = phonon.unsupported_language(self.cfg)
+            if lang:
+                self.status += f". Phonon-2.5 doesn't understand {lang}: use Whisper for it"
+                log.warning("voice.language is %s, which Phonon-2.5 doesn't understand.", lang)
 
         # Speech-to-text gets its own thread, so listening never stops while it works.
         threading.Thread(target=self._transcribe_loop, args=(model,), name="whisper-text", daemon=True).start()
@@ -475,7 +476,7 @@ class WhisperListener:
             elif self.phonon:
                 from . import phonon
 
-                # Phonon-2 has no quicker way when it's behind, and only hears English.
+                # Phonon-2.5 has no quicker way when it's behind, and works out the language by itself.
                 text, sure = phonon.transcribe(model, audio, hint_words(self.cfg)), ""
             else:
                 text, sure = transcribe(model, audio, self._lang, self._recent, hint_words(self.cfg), fast)

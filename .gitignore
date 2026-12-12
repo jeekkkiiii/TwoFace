@@ -14,7 +14,7 @@ access_token.txt
 # Emote pictures: downloaded ones and your own uploads
 emotes/
 
-# Speech-to-text models TwoFace downloads (Qwen3-ASR, Phonon-2)
+# Speech-to-text models TwoFace downloads (Qwen3-ASR, Phonon-2.5)
 models/
 
 # The auto-updater: which version is installed, and files it's still swapping in

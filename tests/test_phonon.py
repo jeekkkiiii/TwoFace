@@ -1,4 +1,4 @@
-"""Phonon-2 (voice.engine = "phonon"), with a stand-in for Fermion Research's `fermion` package."""
+"""Phonon-2.5 (voice.engine = "phonon"), with a stand-in for Fermion Research's `fermion` package."""
 
 import sys
 import types
@@ -51,10 +51,10 @@ def test_load_once_with_models_folder_and_few_threads(fake_fermion, cfg):
     reports = []
     model = phonon.load(cfg, reports.append)
     assert phonon.load(cfg, reports.append) is model
-    assert fake_fermion.loaded == ["phonon-2"]
+    assert fake_fermion.loaded == ["phonon-2.5"]
     assert os.environ["FERMION_CACHE_DIR"] == str(phonon.CACHE)
     assert 1 <= int(os.environ["FERMION_CPU_THREADS"]) <= 4  # performance.game_first is on by default
-    assert "Phonon-2" in phonon.model_info and "English" in phonon.model_info
+    assert "Phonon-2.5" in phonon.model_info
     assert reports and "160 MB" in reports[0]
 
 
@@ -108,10 +108,17 @@ def test_hallucinations_are_cleaned(no_filter):
     assert phonon.transcribe(FakeSpeech("Thank you."), np.zeros(voice.SAMPLE_RATE, dtype=np.float32)) == ""
 
 
-def test_english_only(cfg):
-    for lang, other in (("auto", False), ("English", False), ("en", False), ("Spanish", True), ("ja", True)):
-        cfg.voice.language = lang
-        assert phonon.not_english(cfg) is other
+@pytest.mark.parametrize("lang, unsupported", [
+    ("auto", ""), ("English", ""), ("en", ""), ("Spanish", ""), ("polish", ""), ("uk", ""),
+    ("Japanese", "Japanese"), ("Chinese", "Chinese"), ("ko", "ko"), ("Turkish", "Turkish"),
+])
+def test_warns_about_languages_it_cant_hear(cfg, lang, unsupported):
+    cfg.voice.language = lang
+    assert phonon.unsupported_language(cfg) == unsupported
+
+
+def test_25_languages():
+    assert len(phonon.LANGUAGES) == 25
 
 
 @pytest.mark.parametrize("platform_name, machine, expect", [
@@ -134,4 +141,4 @@ def test_install_command_linux_gets_cpu_torch_first(monkeypatch):
 def test_listener_names_the_engine(cfg):
     cfg.voice.engine = "phonon"
     listener = voice.WhisperListener(cfg, None, None)
-    assert listener.phonon and not listener.qwen and listener.name == "Phonon-2"
+    assert listener.phonon and not listener.qwen and listener.name == "Phonon-2.5"
