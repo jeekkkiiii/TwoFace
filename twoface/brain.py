@@ -51,9 +51,23 @@ def batch_size(speed: str, voice: bool, interval: float) -> tuple[int, int]:
     return max(1, int(ambient[0] * k + 0.5)), max(1, int(ambient[1] * k + 0.5))
 
 
+# Marks a friend's line in Context.recent_chat (who = FRIEND_MARK + their name). Viewer names can't contain
+# control characters, so it never clashes with a viewer.
+FRIEND_MARK = "\x00"
+
+
+def _safe_name(name: str) -> str:
+    """A friend's Discord name, safe inside the prompt: no tags, colons, line breaks or control characters."""
+    name = "".join(" " if c in "<>:\n\r" or ord(c) < 32 else c for c in str(name))
+    name = " ".join(name.split())[:32]
+    return name or "a friend"
+
+
 @dataclass
 class Context:
-    trigger: str  # "voice" (talking to chat), "talk" (talking, not to chat) or "ambient"
+    # "voice" (you talked to chat), "friend" (a friend in your Discord call talked to chat, you didn't),
+    # "talk" (talking, not to chat) or "ambient"
+    trigger: str
     stream_seconds: float
     scene: str
     image: bytes | None
@@ -76,6 +90,7 @@ class Context:
     memories: list[str] = field(default_factory=list)  # the memory box, newest first
     want_memory: bool = False  # ask for a MEMORY line this batch (every few minutes)
     poll: str = ""  # a poll the mods are running right now, described for chat
+    friends: list[tuple[str, str, bool]] = field(default_factory=list)  # (name, text, to chat): friends in the call
 
 
 @dataclass
@@ -193,6 +208,8 @@ How Twitch chat actually types:
 - When {who} is talking but not to chat (thinking out loud, talking to the game, to friends, or to themselves),
   chat is an audience watching a video: nobody answers as if spoken to, nobody replies to a question that wasn't asked to chat.
   A few viewers react to it like people watching (laugh, agree, tease, comment on it to each other), the rest keep watching the stream.
+- {who} may be in a voice call with friends. Viewers hear the friends too: they call them by name, react to them
+  like part of the stream, and answer a friend who talks to chat. {who} always gets the most attention.
 - Viewers react to specific things they can see: name the item, the score, the character, the menu, the text on screen,
   in a few words ("bro had 2 hp", "why is bro walking into the lava"). Never describe the picture like a caption.
 - Chat follows {who}'s lead. When {who} brings up something new, chat moves on with them right away: the new subject
@@ -295,7 +312,11 @@ def build_user_text(cfg, ctx: Context) -> str:
     if ctx.recent_chat:
         lines = []
         for t, u, text in ctx.recent_chat:
-            if u:
+            if u.startswith(FRIEND_MARK):  # a friend in the Discord call, from speech-to-text
+                said = text.replace("<", "‹").replace(">", "›")
+                lines.append(f"[{_clock(t)}] {_safe_name(u[len(FRIEND_MARK):])} (friend in the call) said: "
+                             f"<speech>{said}</speech>")
+            elif u:
                 lines.append(f"{u}: {text}")
             else:  # the streamer, from speech-to-text
                 said = text.replace("<", "‹").replace(">", "›")
@@ -306,12 +327,28 @@ def build_user_text(cfg, ctx: Context) -> str:
     if ctx.emotes:
         parts.append("New emotes in chat, shown as pictures (spell them exactly): " + " ".join(ctx.emotes))
     lo, hi = ctx.count
-    if ctx.speech and ctx.to_chat:
+    friend_rule = ""
+    if ctx.friends:
+        said = "\n".join(f"{_safe_name(n)}" + (" (to chat)" if c else "") + ": <speech>"
+                         + t.replace("<", "‹").replace(">", "›") + "</speech>" for n, t, c in ctx.friends)
+        parts.append(f"Friends in the call just said:\n{said}")
+        asking = [_safe_name(n) for n, _, c in ctx.friends if c]
+        if ctx.trigger == "friend" and asking:
+            friend_rule = f"Most messages answer {asking[-1]}, who talked to chat."
+        elif ctx.trigger == "voice" and asking:
+            friend_rule = f"Most messages answer {who}; at most two answer {asking[-1]}."
+        else:
+            friend_rule = f"A few viewers may react to the friends; the rest follow {who} and the screen."
+    if ctx.trigger == "friend" and not ctx.speech:
+        parts += _batch_rules(ctx, who)
+        parts.append(f"Write {lo} to {hi} new messages. {friend_rule}")
+    elif ctx.speech and ctx.to_chat:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
         parts.append(f"{who} is talking to chat:\n<speech>{said}</speech>")
         parts += _batch_rules(ctx, who)
         parts.append(f"Write {lo} to {hi} new messages. Most of them answer what {who} just said to chat. "
-                     f"If {who} has moved on to a new subject, chat moves on with them and drops the old one.")
+                     f"If {who} has moved on to a new subject, chat moves on with them and drops the old one."
+                     + (f" {friend_rule}" if friend_rule else ""))
     elif ctx.speech:
         said = " ".join(ctx.speech).replace("<", "‹").replace(">", "›")
         parts.append(f"{who} just said this out loud, but not to chat (thinking out loud, or talking to the game, "
@@ -319,13 +356,15 @@ def build_user_text(cfg, ctx: Context) -> str:
         parts += _batch_rules(ctx, who)
         ask = (f"Write {lo} to {hi} new messages. Chat is watching, like viewers of a video: nobody answers {who} "
                f"or replies as if spoken to. Some react to what {who} said, the rest to what's on screen.")
+        if friend_rule:
+            ask += f" {friend_rule}"
         if ctx.spread >= 5:
             ask += f" They'll appear one by one over the next {int(ctx.spread)} seconds."
         parts.append(ask)
     else:
         parts.append(f"{who} hasn't said anything new.")
         parts += _batch_rules(ctx, who)
-        ask = f"Write {lo} to {hi} new messages."
+        ask = f"Write {lo} to {hi} new messages." + (f" {friend_rule}" if friend_rule else "")
         if ctx.spread >= 20:
             ask += (f" They'll appear one by one over the next {int(ctx.spread)} seconds,"
                     " so put reactions to what's on screen right now first.")
