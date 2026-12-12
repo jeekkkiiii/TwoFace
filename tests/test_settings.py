@@ -6,7 +6,7 @@ from twoface import config, settings
 def test_every_config_key_has_a_setting():
     keys = {f"{t}.{k}" for t, sub in config.DEFAULTS.items() for k in sub} - {"chat.tone"}
     assert keys == set(settings.BY_KEY)
-    assert len(settings.SETTINGS) == 54
+    assert len(settings.SETTINGS) == 57
 
 
 def test_live_and_restart_split_matches_spec():
@@ -20,13 +20,14 @@ def test_live_and_restart_split_matches_spec():
 
 def test_local_only_keys():
     assert {s.key for s in settings.SETTINGS if s.local_only} == {
-        "claude.cli_path", "updates.repo", "updates.branch", "server.host", "server.port", "server.token"}
+        "claude.cli_path", "updates.repo", "updates.branch", "server.host", "server.port", "server.token",
+        "discord.token"}
 
 
 def test_groups_in_display_order():
     order = [g for g, _ in settings.GROUPS]
-    assert order == ["streamer", "chat", "viewers", "mods", "claude", "screen", "obs", "voice", "emotes",
-                     "performance", "updates", "advanced"]
+    assert order == ["streamer", "chat", "viewers", "mods", "claude", "screen", "obs", "voice", "discord",
+                     "emotes", "performance", "updates", "advanced"]
     assert all(s.group in order for s in settings.SETTINGS)
     assert {s.key for s in settings.SETTINGS if s.group == "advanced"} >= {
         "claude.cli_path", "updates.repo", "updates.branch", "server.host", "server.port", "server.token"}
@@ -88,3 +89,31 @@ def test_unknown_and_remote():
 def test_secret_blank_vs_clear():
     clean, errors = settings.validate({"obs.password": None, "claude.api_key": "new"}, local=True)
     assert errors == {} and clean == {"obs.password": "", "claude.api_key": "new"}
+
+
+def test_discord_defaults(cfg):
+    assert (cfg.discord.listen, cfg.discord.token, cfg.discord.me) == (False, "", "")
+
+
+def test_discord_me_must_be_an_account_id():
+    assert settings.validate({"discord.me": "123456789012345678"}, True) == ({"discord.me": "123456789012345678"}, {})
+    assert settings.validate({"discord.me": ""}, True)[0] == {"discord.me": ""}
+    assert "discord.me" in settings.validate({"discord.me": "Jeki"}, True)[1]
+
+
+def test_discord_token_is_local_only():
+    assert "discord.token" in settings.validate({"discord.token": "abc"}, False)[1]
+
+
+def test_call_keys_tell_the_call(cfg):
+    class Call:
+        n = 0
+
+        def settings_changed(self):
+            Call.n += 1
+
+    class D:
+        call = Call()
+
+    settings.apply(cfg, D(), {"discord.listen": True})
+    assert cfg.discord.listen is True and Call.n == 1

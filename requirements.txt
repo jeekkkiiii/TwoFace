@@ -1,6 +1,6 @@
 # Core
 anthropic>=2.17
-aiohttp>=3.9
+aiohttp>=3.13.2  # py-cord (Discord) needs this one
 Pillow>=10.0
 tomlkit>=0.12
 

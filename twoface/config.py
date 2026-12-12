@@ -56,6 +56,8 @@ DEFAULTS: dict[str, Any] = {
         "sensitivity": 1.0,
         "pause_seconds": 0.7,
     },
+    # Your friends in a Discord voice channel (Settings > Discord): a bot you make hears them, chat reacts.
+    "discord": {"listen": False, "token": "", "me": ""},
     "server": {"host": "127.0.0.1", "port": 8765, "token": ""},
     # auto_download: on first launch, fetch Twitch, BTTV and 7TV emote pictures into the emotes/ folder.
     "emotes": {"auto_download": True},

@@ -24,6 +24,7 @@ GROUPS: list[tuple[str, str]] = [
     ("screen", "Screen"),
     ("obs", "OBS"),
     ("voice", "Voice"),
+    ("discord", "Discord"),
     ("emotes", "Emotes"),
     ("performance", "Performance"),
     ("updates", "Updates"),
@@ -42,7 +43,8 @@ class Setting:
     key: str           # "chat.speed": the table and key in config.toml
     label: str
     help: str
-    kind: str          # bool, int, float, str, text, choice, choice_or_text, words, moods, regulars, secret, category, mic
+    kind: str          # bool, int, float, str, text, choice, choice_or_text, words, moods, regulars, secret, category, mic,
+                       # discord_me
     group: str
     live: bool         # True: takes effect as soon as it's saved. False: after a restart
     choices: tuple = ()
@@ -187,6 +189,19 @@ SETTINGS: list[Setting] = [
     _s("updates.auto", "Install updates by itself",
        "Every start, TwoFace checks GitHub and installs the newest version. Off: it only tells you.",
        "bool", "updates", False),
+
+    # Discord: friends in your voice channel. All live: the bot joins, leaves or logs in again straight away.
+    _s("discord.listen", "Listen on Discord",
+       "Chat hears your friends in your Discord voice channel and reacts to them. What they say is turned into text "
+       "and sent to Claude, like what you say, so let them know. Same as the switch on the control panel.",
+       "bool", "discord", True),
+    _s("discord.token", "Bot token",
+       "From the Discord bot you made (see \"Hear your friends on Discord\" in the README). Stays on this PC.",
+       "secret", "discord", True, maxlen=120, local_only=True),
+    _s("discord.me", "You on Discord",
+       "Pick yourself, so the bot follows you into your voice channel and doesn't hear you twice "
+       "(TwoFace already hears your mic). No login needed: join a voice channel to show up in the list.",
+       "discord_me", "discord", True, blank=True),
 
     # Advanced
     _s("claude.cli_path", "Claude Code location",
@@ -336,6 +351,10 @@ def _check(s: Setting, value: Any) -> Any:
                 entry["badges"] = list(dict.fromkeys(badges))
             out.append(entry)
         return out
+    if kind == "discord_me":
+        if not isinstance(value, str) or not (value == "" or (value.isdigit() and 15 <= len(value) <= 25)):
+            raise Invalid("Pick yourself from the list.")
+        return value
     if kind == "mods":
         from .mods import clean_team
 
@@ -375,6 +394,8 @@ DIRECTOR_SETTERS = {
     "streamer.category": "set_category",
     "mods.team": "set_mods",
 }
+# Tell the Discord call (it joins, leaves or logs in again).
+CALL_KEYS = {"discord.listen", "discord.token", "discord.me"}
 PROMPT_KEYS = {"streamer.name", "streamer.description", "streamer.language", "streamer.camera"}
 
 
@@ -397,6 +418,9 @@ def apply(cfg, director, clean: dict[str, Any]) -> tuple[list[str], list[str]]:
             getattr(director, DIRECTOR_SETTERS[key])(value)
     if PROMPT_KEYS & set(now):
         director.refresh_prompt()
+    call = getattr(director, "call", None)
+    if CALL_KEYS & set(now) and call is not None:
+        call.settings_changed()
     return sorted(now), sorted(later)
 
 

@@ -204,6 +204,17 @@ auto = true
 repo = "jeekkkiiii/twoface"
 branch = "main"
 
+[discord]
+# Chat hears your friends in your Discord voice channel (see "Hear your friends on Discord" in the README).
+# What they say is turned into text and sent to Claude, like what you say, so let them know.
+# Also a switch on the control panel.
+listen = false
+# The token of the Discord bot you made. Keep it secret: it's the bot's password.
+token = ""
+# Your Discord account's ID, so the bot follows you and doesn't hear you twice. Easiest: pick yourself
+# in Settings > Discord.
+me = ""
+
 [server]
 # The overlay and control panel are served here. Keep 127.0.0.1 unless OBS runs on another PC.
 host = "127.0.0.1"
