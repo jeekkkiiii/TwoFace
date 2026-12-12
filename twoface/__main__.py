@@ -21,6 +21,7 @@ from . import desktop, updater
 from .brain import ClaudeBrain, DemoBrain
 from .director import Director
 from .screen import make_grabber
+from .sysstats import SystemStats
 from .emotes import EmoteStore
 from .server import Hub, PanelLog, access_token, make_app
 from .viewers import build_roster
@@ -200,6 +201,22 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
                 await hub.to_panels({"type": "mic", "level": round(lst.level, 3),
                                      "speaking": lst.speaking, "status": lst.status})
 
+    perf = {}  # the CPU and GPU reader, made when a control panel first opens
+
+    async def perf_pump():
+        # How busy the PC's CPU and GPU are, for the bars under Voice in the control panel.
+        while True:
+            await asyncio.sleep(1)
+            if not hub.panels:
+                continue
+            try:
+                if "stats" not in perf:
+                    perf["stats"] = await asyncio.to_thread(SystemStats)
+                    continue  # the first reading needs a second one to compare with
+                await hub.to_panels(await asyncio.to_thread(perf["stats"].sample))
+            except Exception as e:  # never worth stopping TwoFace over
+                log.debug("CPU/GPU usage: %s", e)
+
     async def slow_status():
         while True:
             await asyncio.sleep(3)
@@ -217,7 +234,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
 
     restart_wait = asyncio.create_task(hub.restart.wait())
     tasks = [asyncio.create_task(director.run()), asyncio.create_task(status_pump()),
-             asyncio.create_task(slow_status()), restart_wait]
+             asyncio.create_task(slow_status()), asyncio.create_task(perf_pump()), restart_wait]
     if args.app and restarted:
         tasks.append(asyncio.create_task(reopen_window()))
     if bool(cfg.emotes.auto_download) and not emotes.downloaded:

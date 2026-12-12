@@ -91,6 +91,8 @@ Drag it where you want it. Done!
 
 **Optional: chat inside OBS.** You can also have chat as a dock in OBS itself, with quick buttons: pause, chat now, emote only, glazing, clear, and a box to type a line to chat. In OBS: **Docks → Custom Browser Docks** (in OBS 28–29: **View → Docks → Custom Browser Docks**). Name it `TwoFace`, URL `http://localhost:8765/dock`, click **Apply**, then drag the dock where you like. Add `?controls=0` for chat only, or `?size=15` for bigger text.
 
+**Optional: polls inside OBS.** A second dock just for your mods' polls: type a question and 2 to 4 options, pick how long, and click **Start poll**. Watch the votes come in, end it early, or hide the result. Add it the same way, named `Polls`, URL `http://localhost:8765/polls`. Add `?controls=0` to only watch the poll.
+
 ### 6. The control panel
 
 On Windows it opens by itself as the TwoFace window. You can also open **http://localhost:8765/panel** in any browser. Chat is in the middle, with the box to type to chat under it; the controls are on the left and chat's memory, your mods, emotes, usage and the OBS links on the right. Here you can:
@@ -130,18 +132,18 @@ The emotes belong to their creators, and Twitch, BTTV and 7TV host them. TwoFace
 - a one-word name,
 - a colour,
 - a personality,
-- a job (settings, polls & reminders, answering questions, or remembering things),
+- a job (settings, polls & reminders, answering questions, remembering things, or **all**: any of them),
 - short or detailed answers,
 - how chatty they are,
 - a catchphrase, a favourite emote and a backstory.
 
-Changes apply straight away.
+Changes apply straight away. Mods show in chat with the mod badge: a white sword on green, on the overlay, the OBS dock and the control panel.
 
-Talk to them out loud. Start your sentence with "mods" ("mods, ...", "hey mods ...") for the whole team, or with a mod's name for just that one. The mod whose job fits answers in chat, in character. They can:
+Talk to them out loud. Start your sentence with "mods" ("mods, ...", "hey mods ...") for the whole team, or with a mod's name for just that one. The mod whose job fits answers in chat, in character; a mod whose job is **All** answers anything no other mod's job covers. They can:
 
 - **change settings** that don't need a restart: "mods, emote only on", "mods, make chat busy and hype", "mods, set my game to Elden Ring". This works for mood, speed, glazing, picture size, your stream description and more. The change is saved, just like in Settings,
 - **press the panel's buttons**: "mods, pause chat", "mods, clear chat", "mods, chat now",
-- **run a poll**: "mods, poll: left or right", "mods, poll red, blue or green for 2 minutes". A poll card shows on the overlay while viewers vote, and a mod posts the winner. Add `?polls=0` to the overlay URL to hide the card,
+- **run a poll**: "mods, poll: left or right", "mods, poll red, blue or green for 2 minutes". A poll card shows on the overlay while viewers vote, and a mod posts the winner. The result stays on the overlay until the next poll starts; click **Hide** in the **Mods** box (or **Hide result** in the Polls dock) to take it off sooner. You can also start and end polls from the [Polls dock](#5-add-the-chat-to-obs) in OBS. Add `?polls=0` to the overlay URL to hide the card,
 - **remind you**: "Nova, remind me in 20 minutes to drink water". Reminders count down in the **Mods** box,
 - **answer your questions**: "Rex, what's this boss weak to?". They stay in character, but they answer truthfully from what's on screen, chat's memory, the chat and what they know. If they don't know, they say so,
 - **remember** anything else you tell them.
@@ -442,7 +444,7 @@ twoface/
   engines.py     the same with Cohere Transcribe and Fluid Speech Pro (voice.engine = "cohere", "fluid")
   bench.py       compares speech-to-text models on your voice and PC (bench.bat)
   server.py      the local web server for the overlay and the control panel
-  static/        overlay.html, panel.html and dock.html (the chat dock inside OBS)
+  static/        overlay.html, panel.html, dock.html (the chat dock inside OBS) and polls.html (the Polls dock)
 ```
 
 Command-line options: `--demo`, `--list-mics`, `--port N`, `--config path`, `--update`, `--no-update`, `--verbose`.

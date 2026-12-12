@@ -77,6 +77,8 @@ class Hub:
         self.panels: set[web.WebSocketResponse] = set()
         # The chat dock inside OBS: chat and status, but not the mic levels four times a second.
         self.docks: set[web.WebSocketResponse] = set()
+        # The Polls dock inside OBS: only the mods' polls, no chat.
+        self.polls: set[web.WebSocketResponse] = set()
         self.log: deque[dict] = deque(maxlen=100)  # TwoFace's recent messages, for the panel
         # Control panels open as TwoFace's own window (desktop app): connection -> window id.
         self.app_windows: dict[web.WebSocketResponse, str] = {}
@@ -103,7 +105,7 @@ class Hub:
     async def close_all(self) -> None:
         """Closes every overlay, panel and dock connection. TwoFace's web server waits for open connections
         when it stops, so without this a restart from Settings would hang for many seconds."""
-        for group in (self.overlays, self.panels, self.docks):
+        for group in (self.overlays, self.panels, self.docks, self.polls):
             for ws in list(group):
                 try:
                     await asyncio.wait_for(ws.close(code=1012, message=b"restarting"), 2)
@@ -123,6 +125,8 @@ class Hub:
         await self._send(self.overlays, event)
         await self._send(self.panels, event)
         await self._send(self.docks, event)
+        if event.get("type") == "poll":
+            await self._send(self.polls, event)
 
     async def to_panels(self, event: dict) -> None:
         await self._send(self.panels, event)
@@ -180,6 +184,9 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
     async def dock(_):
         return page("dock.html")
 
+    async def polls(_):
+        return page("polls.html")
+
     async def root(request):
         raise web.HTTPFound("/panel" + (f"?token={token}" if token and request.query.get("token") else ""))
 
@@ -197,7 +204,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         d = director_ref["director"]
-        group = {"panel": hub.panels, "dock": hub.docks}.get(role, hub.overlays)
+        group = {"panel": hub.panels, "dock": hub.docks, "polls": hub.polls}.get(role, hub.overlays)
         group.add(ws)
         win = request.query.get("win", "")[:64] if role == "panel" and request.query.get("app") == "1" else ""
         if win:
@@ -205,13 +212,15 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             hub.window_closed_at = None
         try:
             # The emote pictures first, so the replayed chat below already shows them.
-            if emotes is not None:
+            if emotes is not None and role != "polls":
                 await ws.send_str(json.dumps(emotes_event()))
             # Replay recent chat so a refreshed browser source doesn't come back empty.
-            for event in list(d.history)[-30:]:
-                await ws.send_str(json.dumps({**event, "replay": True}))
-            if d.desk.poll is not None:  # a poll is running: show it straight away
-                await ws.send_str(json.dumps({"type": "poll", **d.desk.poll.public(time.time())}))
+            if role != "polls":
+                for event in list(d.history)[-30:]:
+                    await ws.send_str(json.dumps({**event, "replay": True}))
+            poll = d.desk.poll_event()
+            if not poll.get("hidden"):  # a poll is running, or the last one's result is still up
+                await ws.send_str(json.dumps(poll))
             if role == "panel":
                 await ws.send_str(json.dumps({
                     "type": "hello",
@@ -241,7 +250,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             elif role == "dock":
                 await ws.send_str(json.dumps(d.status()))
             async for msg in ws:
-                if msg.type != WSMsgType.TEXT or role not in ("panel", "dock"):
+                if msg.type != WSMsgType.TEXT or role not in ("panel", "dock", "polls"):
                     continue
                 try:
                     cmd = json.loads(msg.data)
@@ -367,6 +376,19 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             await d.delete_memory(cmd["id"])
         elif kind == "reminder_cancel" and isinstance(cmd.get("id"), int):
             await d.desk.cancel_reminder(cmd["id"])
+        elif kind == "poll_start" and isinstance(cmd.get("options"), list):
+            options = [o[:40] for o in cmd["options"] if isinstance(o, str) and o.strip()][:4]
+            # The mods keep the length between 10 seconds and 10 minutes (60 seconds when it isn't a number).
+            err = await d.desk.command([{"do": "poll", "options": options, "seconds": cmd.get("seconds"),
+                                         "question": str(cmd.get("question") or "")[:100]}])
+            if ws is not None:
+                await reply(ws, {"type": "poll_result", "ok": not err, "message": err, "started": not err})
+        elif kind == "poll_end":
+            err = await d.desk.command([{"do": "end_poll"}])
+            if ws is not None:
+                await reply(ws, {"type": "poll_result", "ok": not err, "message": err})
+        elif kind == "poll_hide":
+            await d.desk.hide_result()
         elif kind == "pause":
             d.set_paused(True)
         elif kind == "resume":
@@ -460,6 +482,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
     app.router.add_get("/overlay", overlay)
     app.router.add_get("/panel", panel)
     app.router.add_get("/dock", dock)
+    app.router.add_get("/polls", polls)
     app.router.add_get("/api/last-shot.jpg", last_shot)
     app.router.add_get("/ws", ws_handler)
     app.router.add_post("/api/closing", closing)

@@ -224,7 +224,7 @@
   // ---- your mods: one card each ----
   const MAX_MODS = 5;
   const JOBS = [["settings", "Settings"], ["polls", "Polls & reminders"], ["questions", "Answers questions"],
-                ["memory", "Remembers things"]];
+                ["memory", "Remembers things"], ["all", "All"]];
   const MOD_COLORS = ["#4DABF7", "#DA77F2", "#69DB7C", "#FFA94D", "#FF6B6B"];
   const MOD_FIELDS = ["name", "color", "personality", "job", "answer", "chatty", "catchphrase", "emote", "backstory"];
   function modsEditor(changed) {
@@ -259,7 +259,8 @@
           line("Colour", el("input", { type: "color", value: r.color || "#4DABF7",
                                        oninput: (e) => { r.color = e.target.value; head(); changed(); } })),
           line("Personality", text(r, "personality", 200, "dry, protective of the streamer, hates backseaters")),
-          line("Job", pick(r, "job", JOBS, head), 'When you say "mods, ...", the mod whose job fits answers.'),
+          line("Job", pick(r, "job", JOBS, head),
+               'When you say "mods, ...", the mod whose job fits answers. All: this mod takes any request no other mod\'s job covers.'),
           line("How they answer", pick(r, "answer", [["short", "Short"], ["detailed", "Detailed"]], () => {}),
                "Detailed mods may write longer answers to your questions."),
           line("How chatty", pick(r, "chatty", [["rarely", "Rarely"], ["sometimes", "Sometimes"], ["often", "Often"]], () => {}),

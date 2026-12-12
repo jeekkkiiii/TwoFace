@@ -44,7 +44,7 @@
   .badge { display: inline-grid; place-items: center; width: 1.05em; height: 1.05em; border-radius: 3px;
            margin-right: 3px; vertical-align: -0.15em; }
   .badge svg { width: 72%; height: 72%; fill: #fff; }
-  .badge.mod { background: #0891b2; }
+  .badge.mod { background: #00ad03; }  /* mods: a white sword on green */
   .badge.vip { background: #c026d3; }
   .badge.sub { background: #7c3aed; }
   .mention { font-weight: 700; }
@@ -87,7 +87,7 @@
   if (params.get("controls") === "0") { $("bar").hidden = true; $("say").hidden = true; }
 
   const ICONS = {
-    mod: '<svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5.2-3.4 9.4-8 11-4.6-1.6-8-5.8-8-11V5z"/></svg>',
+    mod: '<svg viewBox="0 0 24 24"><g transform="rotate(45 12 12)"><path d="M12 1l2.2 3.2V15H9.8V4.2z"/><rect x="6.5" y="15" width="11" height="2.4" rx="1.2"/><rect x="10.9" y="17.4" width="2.2" height="3.6"/><circle cx="12" cy="22" r="1.5"/></g></svg>',
     vip: '<svg viewBox="0 0 24 24"><path d="M12 2l9 8-9 12-9-12z"/></svg>',
     sub: '<svg viewBox="0 0 24 24"><path d="M12 2l3 6.9 7.5.7-5.7 5 1.7 7.4L12 18.1 5.5 22l1.7-7.4-5.7-5 7.5-.7z"/></svg>',
   };

@@ -108,7 +108,7 @@ regulars = []
 #     answer = "short", chatty = "sometimes", catchphrase = "hydrate or diedrate", emote = "Okayge",
 #     backstory = "modded since day one" },
 # ]
-# job: settings, polls, questions or memory.  answer: short or detailed.  chatty: rarely, sometimes or often.
+# job: settings, polls, questions, memory or all (any request).  answer: short or detailed.  chatty: rarely, sometimes or often.
 
 [screen]
 # Where chat "watches" from:
