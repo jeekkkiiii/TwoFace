@@ -1,5 +1,5 @@
 """Listens to the microphone and turns what you say into text with local Whisper (or another engine: Qwen3-ASR,
-see qwen3.py; Cohere Transcribe and Fluid Speech Pro, see engines.py)."""
+see qwen3.py; Phonon-2.5, see phonon.py; Cohere Transcribe and Fluid Speech Pro, see engines.py)."""
 
 from __future__ import annotations
 
@@ -220,6 +220,23 @@ def _bare(text: str) -> str:
     return re.sub(r"[^\w]+", " ", text).strip().lower()
 
 
+def speech_only(audio):
+    """Only the parts of `audio` with talking in them, or None when there's no talking at all, for the engines other
+    than Whisper (Silero VAD, the filter Whisper uses on itself). Game sound and music alone are then never transcribed."""
+    import numpy as np
+
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+        parts = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=160), sampling_rate=SAMPLE_RATE)
+    except Exception as e:  # the filter is a nicety: without it, transcribe everything
+        log.debug("Speech filter unavailable (%s)", e)
+        return audio
+    if not parts:
+        return None
+    return np.concatenate([audio[p["start"]:p["end"]] for p in parts])
+
+
 def _pick_device(spec: str):
     if not str(spec).strip():
         return None
@@ -243,24 +260,6 @@ def clean_transcript(text: str) -> str:
     if CREDITS.search(text):
         return ""
     return text
-
-
-def speech_only(audio):
-    """Only the parts of `audio` with talking in them, or None when there's no talking at all, for the engines that
-    have no noise filter of their own (Silero VAD, the one Whisper's uses). Game sound and music on their own are then
-    never transcribed."""
-    import numpy as np
-
-    try:
-        from faster_whisper.vad import VadOptions, get_speech_timestamps
-
-        parts = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=160), sampling_rate=SAMPLE_RATE)
-    except Exception as e:  # the filter is a nicety: without it, transcribe everything
-        log.debug("Speech filter unavailable (%s)", e)
-        return audio
-    if not parts:
-        return None
-    return np.concatenate([audio[p["start"]:p["end"]] for p in parts])
 
 
 class Segmenter:
@@ -332,8 +331,8 @@ class Segmenter:
 
 class WhisperListener:
     """Runs on its own threads; hands finished sentences to `on_text` on the asyncio loop.
-    Another voice.engine ("qwen3", "cohere", "fluid") turns sentences into text instead of Whisper; everything
-    else is the same."""
+    Another voice.engine ("qwen3", "phonon", "cohere", "fluid") turns sentences into text instead of Whisper;
+    everything else is the same."""
 
     def __init__(self, cfg, loop: asyncio.AbstractEventLoop, on_text: Callable[[str], Awaitable[None]]):
         self.cfg = cfg
@@ -348,12 +347,14 @@ class WhisperListener:
         self._lang = language_code(cfg)
         self._recent = ""  # the last language Whisper was sure you spoke
         self.engine = str(cfg.voice.engine).strip().lower()
+        self.qwen = self.engine == "qwen3"
+        self.phonon = self.engine == "phonon"
         if self.engine in ("cohere", "fluid"):
             from .engines import ENGINES
 
             self.name = ENGINES[self.engine].name
         else:
-            self.name = "Qwen3-ASR" if self.engine == "qwen3" else "Whisper"
+            self.name = "Qwen3-ASR" if self.qwen else "Phonon-2.5" if self.phonon else "Whisper"
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="whisper", daemon=True).start()
@@ -368,12 +369,22 @@ class WhisperListener:
 
             if self.engine == "whisper":
                 import faster_whisper  # noqa: F401
-            else:
+            elif not self.phonon:
                 import sherpa_onnx  # noqa: F401
         except (ImportError, OSError) as e:
             self.status = f"voice isn't set up ({e}). Run: pip install -r requirements.txt"
             log.error(self.status)
             return
+        if self.phonon:
+            from . import phonon
+
+            try:
+                import fermion  # noqa: F401
+            except (ImportError, OSError) as e:
+                self.status = (f"Phonon-2.5 isn't installed ({e}). Close TwoFace, open a terminal in the TwoFace folder "
+                               f"and run: {phonon.install_command()}")
+                log.error(self.status)
+                return
 
         report = lambda msg: setattr(self, "status", msg)  # noqa: E731
         try:
@@ -382,6 +393,11 @@ class WhisperListener:
 
                 model = qwen3.load(self.cfg, report)
                 info = qwen3.model_info
+            elif self.phonon:
+                from . import phonon
+
+                model = phonon.load(self.cfg, report)
+                info = phonon.model_info
             elif self.engine in ("cohere", "fluid"):
                 from . import engines
 
@@ -420,6 +436,13 @@ class WhisperListener:
             mic_name = "default microphone"
         self.status = f"listening on {mic_name} ({info})" if info else f"listening on {mic_name}"
         log.info(self.status)
+        if self.phonon:
+            from . import phonon
+
+            lang = phonon.unsupported_language(self.cfg)
+            if lang:
+                self.status += f". Phonon-2.5 doesn't understand {lang}: use Whisper for it"
+                log.warning("voice.language is %s, which Phonon-2.5 doesn't understand.", lang)
 
         # Speech-to-text gets its own thread, so listening never stops while it works.
         threading.Thread(target=self._transcribe_loop, args=(model,), name="whisper-text", daemon=True).start()
@@ -460,6 +483,10 @@ class WhisperListener:
                 from . import qwen3
 
                 text, sure = qwen3.transcribe(model, audio, qwen3.language_name(self.cfg), hint_words(self.cfg)), ""
+            elif self.phonon:
+                from . import phonon
+
+                text, sure = phonon.transcribe(model, audio, hint_words(self.cfg)), ""
             elif self.engine in ("cohere", "fluid"):
                 from . import engines
 

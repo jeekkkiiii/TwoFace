@@ -126,3 +126,52 @@ def test_english_only_models_need_english(cfg):
     cfg.voice.language = "English"
     assert bench.whisper_name("small.en", cfg) == "small.en"
     assert bench.whisper_name("medium", cfg) == "medium"
+
+
+def test_model_names(cfg):
+    cfg.voice.language = "auto"
+    assert [bench.engine_of(m) for m in ("small", "medium.en", "qwen3", "Qwen", "phonon", "phonon-2.5")] == [
+        "whisper", "whisper", "qwen3", "qwen3", "phonon", "phonon"]
+    assert bench.label_of("phonon", cfg) == "Phonon-2.5"
+    assert bench.label_of("qwen3", cfg) == "Qwen3-ASR 0.6B"
+    assert bench.label_of("small.en", cfg) == "Whisper small"
+    assert "phonon" in bench.DEFAULT_MODELS.split(",")
+
+
+def test_phonon_runner_transcribes_with_your_words(cfg, monkeypatch):
+    from twoface import phonon
+
+    seen = []
+    monkeypatch.setattr(phonon, "load", lambda cfg, report: "model")
+    monkeypatch.setattr(phonon, "transcribe", lambda model, audio, hints: seen.append((model, audio, hints)) or "hi")
+    run = bench.load_runner("phonon", cfg)
+    assert run("audio", True) == "hi"  # no quicker way: the flag is ignored
+    assert seen == [("model", "audio", bench.hint_words(cfg))]
+
+
+def _talk_recording(path):
+    t = np.arange(SAMPLE_RATE) / SAMPLE_RATE
+    talk = (np.sin(2 * np.pi * 220 * t) * 0.2).astype("float32")
+    quiet = np.random.default_rng(1).normal(0, 0.001, SAMPLE_RATE * 2).astype("float32")
+    bench.write_wav(path, np.concatenate([quiet, talk, quiet]))
+
+
+def test_phonon_not_installed_is_left_out_with_how_to_add_it(cfg_file, tmp_path, monkeypatch, capsys):
+    from twoface import phonon
+
+    _, cfg_path = cfg_file
+    wav = tmp_path / "talk.wav"
+    _talk_recording(wav)
+    monkeypatch.setattr(bench, "RESULTS", tmp_path / "results.txt")
+
+    def missing(cfg, report):
+        raise ImportError("No module named 'fermion'")
+
+    monkeypatch.setattr(phonon, "load", missing)
+    monkeypatch.setattr(bench, "whisper_runner", lambda name, cfg: lambda audio, quick: "hello chat")
+    monkeypatch.setattr("twoface.__main__.lower_priority", lambda: None)
+    assert bench.main(["--config", str(cfg_path), "--file", str(wav), "--models", "small,phonon"]) == 0
+    out = capsys.readouterr().out
+    assert "Phonon-2.5 isn't installed" in out and phonon.install_command() in out
+    assert "Whisper small" in out and "hello chat" in out
+    assert "Phonon-2.5  left out: not installed" in (tmp_path / "results.txt").read_text()

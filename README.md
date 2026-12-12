@@ -151,7 +151,7 @@ The most useful settings, with their names in `config.toml`:
 | `voice.words` | Names and words chat should hear right: your games, friends, channel. Example: `["Elden Ring", "Malenia", "Sam"]`. Your name and "chat" are always included. |
 | `voice.whisper_model` | `auto` (default): the most accurate speech-to-text model that's quick where it runs (`large-v3-turbo` on an NVIDIA graphics card, otherwise `small`). Or name one: `tiny`, `base`, `small`, `medium`, `large-v3-turbo`. |
 | `performance.game_first` | `true` (default): your game and OBS go first. Speech-to-text stays off the graphics card and TwoFace runs at lower priority. `false`: speech-to-text uses an NVIDIA graphics card when it can. See [Keeping your game smooth](#keeping-your-game-smooth). |
-| `voice.engine` | `whisper` (local, private, hears every language), `cohere` or `fluid` (local, fewer mistakes than Whisper, see [More accurate speech-to-text on the CPU](#more-accurate-speech-to-text-on-the-cpu)), `qwen3` (local Qwen3-ASR, see [Trying Qwen3-ASR](#trying-qwen3-asr-instead-of-whisper)), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
+| `voice.engine` | `whisper` (local, private, hears every language), `cohere` or `fluid` (local, fewer mistakes than Whisper, see [More accurate speech-to-text on the CPU](#more-accurate-speech-to-text-on-the-cpu)), `qwen3` (a tryout: local Qwen3-ASR, see [Trying Qwen3-ASR](#trying-qwen3-asr-instead-of-whisper)), `phonon` (a tryout: local Phonon-2.5, English and 24 more mostly European languages, see [Trying Phonon-2.5](#trying-phonon-25-instead-of-whisper)), `browser` (Chrome/Edge speech recognition, nothing to download, one language at a time) or `off`. |
 | `voice.mic` | Which microphone. Run `start.bat --list-mics` to see the names. |
 | `claude.model` | Which Claude model writes chat (see [Usage](#usage-and-costs)). |
 | `claude.connection` | `subscription` (your Claude plan via Claude Code) or `api` (an API account). |
@@ -295,14 +295,46 @@ To compare, look at `twoface.log`: each line says how long it took to transcribe
 
 ### Which speech-to-text model suits my PC?
 
-Double-click `bench.bat` (elsewhere: `.venv/bin/python -m twoface.bench`). It compares Whisper `small` (what TwoFace uses on the CPU now), Cohere Transcribe, Fluid Speech Pro and Qwen3-ASR on your voice and your PC, all on the CPU:
+Double-click `bench.bat` (elsewhere: `.venv/bin/python -m twoface.bench`). It compares Whisper `small` (what TwoFace uses on the CPU now), Cohere Transcribe, Fluid Speech Pro, Qwen3-ASR and Phonon-2.5 on your voice and your PC, all on the CPU (Phonon-2.5 only once it's installed, see [Trying Phonon-2.5](#trying-phonon-25-instead-of-whisper); until then it's left out and the comparison says how to add it):
 
 1. **The first time, it records you for a minute.** Talk like you do on stream: quick reactions, longer sentences, the names of your games and friends. It's saved as `bench-recording.wav`, and every later run reuses it, so each model hears exactly the same words.
 2. **Run it again while your game and OBS are running.** That's the result that counts: it's what your stream would be like.
 
-For each model it says how long a sentence takes, how long until chat would have your words, and how often it would fall behind (do the quicker, less accurate way, or skip sentences), the same as on stream. Then it lists what each model heard, sentence by sentence, so you can see which gets your words right. Results are also added to `bench-results.txt`. The models download the first time (Cohere about 520 MB, Fluid about 800 MB, Qwen3-ASR about 880 MB).
+For each model it says how long a sentence takes, how long until chat would have your words, and how often it would fall behind (do the quicker, less accurate way, or skip sentences), the same as on stream. Then it lists what each model heard, sentence by sentence, so you can see which gets your words right. Results are also added to `bench-results.txt`. The models download the first time (Cohere about 520 MB, Fluid about 800 MB, Qwen3-ASR about 880 MB, Phonon-2.5 about 160 MB).
 
-`bench.bat --record` records a new minute; `bench.bat --models small,cohere` compares only those (any Whisper model name, `cohere`, `fluid` and `qwen3`).
+`bench.bat --record` records a new minute; `bench.bat --models small,cohere` compares only those (any Whisper model name, `cohere`, `fluid`, `qwen3` and `phonon`).
+
+### Trying Phonon-2.5 instead of Whisper
+
+`voice.engine = "phonon"` swaps Whisper for [Phonon-2.5](https://github.com/fermionresearch/phonon) from Fermion Research, a small, quick speech-to-text model: a compressed version of NVIDIA's Parakeet, about 15 times smaller than the original. Like Qwen3-ASR, it's a tryout until it's been compared on real streams.
+
+- **25 languages, mostly European**: English, Spanish, French, German, Portuguese, Italian, Dutch, Polish, Russian, Ukrainian, Swedish, Danish, Finnish, Greek, Czech, Slovak, Hungarian, Romanian, Bulgarian, Croatian, Slovenian, Estonian, Latvian, Lithuanian and Maltese. (Fermion Research doesn't list them: these are the languages of the NVIDIA model it's made from.) **Not** Japanese, Korean, Chinese or Turkish: keep Whisper for those.
+- **It works out the language of each sentence by itself**, even when `voice.language` names one: it can't be told which to listen for. If `voice.language` is a language it doesn't know, the control panel says so.
+- **It needs a one-time install**, because it runs on PyTorch, a big download most people don't need. Close TwoFace, open a terminal in the TwoFace folder and run:
+
+  Windows:
+  ```
+  .venv\Scripts\python.exe -m pip install fermion-research
+  ```
+  Mac with Apple silicon (M1 or newer):
+  ```
+  .venv/bin/python -m pip install "fermion-research[mlx]"
+  ```
+  Intel Mac (only with Python 3.11 or 3.12):
+  ```
+  .venv/bin/python -m pip install fermion-research
+  ```
+  Linux (the CPU build of PyTorch first, so pip doesn't fetch the much bigger graphics card one):
+  ```
+  .venv/bin/python -m pip install --no-deps torch --index-url https://download.pytorch.org/whl/cpu
+  .venv/bin/python -m pip install fermion-research
+  ```
+  If you forget, the control panel shows the command for your PC. On a fresh Windows PC, if it then says `WinError 126`, install Microsoft's Visual C++ Redistributable (`vc_redist.x64.exe`).
+- **Downloads about 160 MB the first time** into the `models/` folder.
+- **On the CPU**, using at most 4 cores while `performance.game_first` is on, so your game and OBS keep the rest and the graphics card. (On a Mac with Apple silicon it runs on the Mac's graphics chip instead.) `voice.whisper_model` and `voice.device` don't apply to it.
+- **Punctuation and capitals**, and `voice.words` works like with Whisper (Phonon-2.5 uses the first 25).
+
+Compare it in `twoface.log` the same way as Qwen3-ASR, or side by side with Whisper using [`bench.bat`](#which-speech-to-text-model-suits-my-pc). The Phonon-2.5 model is © Fermion Research, released under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) and based on NVIDIA's parakeet-tdt-0.6b-v3.
 
 ## Troubleshooting
 
@@ -345,6 +377,7 @@ twoface/
   screen.py      screenshots from OBS or a monitor
   voice.py       mic → sentences → text with faster-whisper
   qwen3.py       the same with Qwen3-ASR (voice.engine = "qwen3")
+  phonon.py      the same with Phonon-2.5 (voice.engine = "phonon")
   engines.py     the same with Cohere Transcribe and Fluid Speech Pro (voice.engine = "cohere", "fluid")
   bench.py       compares speech-to-text models on your voice and PC (bench.bat)
   server.py      the local web server for the overlay and the control panel

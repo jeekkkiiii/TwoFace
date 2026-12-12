@@ -8,11 +8,13 @@ The recording is cut into sentences and transcribed the way TwoFace does it live
 settings (voice.language, voice.words), on the CPU, at lower priority with performance.game_first. When a model
 falls behind, it switches to the quick way and skips sentences, just as it would on stream, and that's counted.
 
-  python -m twoface.bench                      record (the first time), then compare Whisper small, cohere,
-                                               fluid and qwen3
+  python -m twoface.bench                      record (the first time), then compare Whisper small, cohere, fluid,
+                                               qwen3 and phonon
   python -m twoface.bench --record             record a new minute, replacing the old recording
   python -m twoface.bench --file talk.wav      use your own recording (a .wav file)
-  python -m twoface.bench --models small,cohere compare only these (Whisper model names, cohere, fluid, qwen3)
+  python -m twoface.bench --models small,cohere compare only these (Whisper model names, cohere, fluid, qwen3, phonon)
+
+Phonon-2.5 needs its one-time install (see phonon.py). Without it, it's left out and the comparison says how to add it.
 """
 
 from __future__ import annotations
@@ -32,8 +34,7 @@ from .voice import FRAME, LATE, SAMPLE_RATE, TOO_LATE, Segmenter, hint_words, la
 
 RECORDING = ROOT / "bench-recording.wav"
 RESULTS = ROOT / "bench-results.txt"
-DEFAULT_MODELS = "small,cohere,fluid,qwen3"
-OTHER_ENGINES = ("cohere", "fluid")  # see engines.py
+DEFAULT_MODELS = "small,cohere,fluid,qwen3,phonon"
 
 
 # ---------------------------------------------------------------- audio in and out
@@ -176,7 +177,16 @@ def qwen3_runner(cfg) -> Callable[[object, bool], str]:
     return lambda audio, quick: qwen3.transcribe(model, audio, lang, hints)
 
 
+def phonon_runner(cfg) -> Callable[[object, bool], str]:
+    from . import phonon
+
+    model = phonon.load(cfg, lambda msg: print(f"  {msg}"))
+    hints = hint_words(cfg)
+    return lambda audio, quick: phonon.transcribe(model, audio, hints)
+
+
 def engine_runner(key: str, cfg) -> Callable[[object, bool], str]:
+    """Cohere Transcribe or Fluid Speech Pro (engines.py), run as in TwoFace."""
     from . import engines
 
     model = engines.load(key, cfg, lambda msg: print(f"  {msg}"))
@@ -184,30 +194,37 @@ def engine_runner(key: str, cfg) -> Callable[[object, bool], str]:
     return lambda audio, quick: engines.transcribe(key, model, audio, lang)
 
 
-def runner(name: str, cfg) -> Callable[[object, bool], str]:
-    """A function that transcribes a sentence with model `name`, as TwoFace would."""
-    key = name.lower()
-    if key in ("qwen3", "qwen"):
-        return qwen3_runner(cfg)
-    if key in OTHER_ENGINES:
-        return engine_runner(key, cfg)
-    return whisper_runner(whisper_name(name, cfg), cfg)
+def engine_of(name: str) -> str:
+    """Which engine a --models name is: "qwen3", "phonon", "cohere", "fluid" or "whisper" (any other name is a Whisper
+    model)."""
+    name = name.lower()
+    if name in ("qwen3", "qwen"):
+        return "qwen3"
+    if name in ("cohere", "fluid"):
+        return name
+    if name in ("phonon", "phonon-2.5", "phonon2.5"):
+        return "phonon"
+    return "whisper"
 
 
-def label(name: str, cfg) -> str:
-    key = name.lower()
-    if key in ("qwen3", "qwen"):
-        return "Qwen3-ASR 0.6B"
-    if key in OTHER_ENGINES:
+def label_of(name: str, cfg) -> str:
+    engine = engine_of(name)
+    if engine in ("cohere", "fluid"):
         from .engines import ENGINES
 
-        return ENGINES[key].name
-    return f"Whisper {whisper_name(name, cfg)}"
+        return ENGINES[engine].name
+    return {"qwen3": "Qwen3-ASR 0.6B", "phonon": "Phonon-2.5"}.get(engine) or f"Whisper {whisper_name(name, cfg)}"
 
 
-def has_quick_way(name: str) -> bool:
-    """Only Whisper has a quicker, less accurate way to catch up when it falls behind."""
-    return name.lower() not in ("qwen3", "qwen", *OTHER_ENGINES)
+def load_runner(name: str, cfg) -> Callable[[object, bool], str]:
+    engine = engine_of(name)
+    if engine == "qwen3":
+        return qwen3_runner(cfg)
+    if engine == "phonon":
+        return phonon_runner(cfg)
+    if engine in ("cohere", "fluid"):
+        return engine_runner(engine, cfg)
+    return whisper_runner(whisper_name(name, cfg), cfg)
 
 
 def whisper_name(name: str, cfg) -> str:
@@ -269,7 +286,8 @@ def parse_args(argv=None):
     p.add_argument("--seconds", type=int, default=60, help="how long to record (default 60)")
     p.add_argument("--file", help="a .wav recording to use instead of bench-recording.wav")
     p.add_argument("--models", default=DEFAULT_MODELS,
-                   help=f"comma-separated: Whisper model names and/or cohere, fluid, qwen3 (default {DEFAULT_MODELS})")
+                   help=f"comma-separated: Whisper model names and/or cohere, fluid, qwen3, phonon "
+                        f"(default {DEFAULT_MODELS})")
     return p.parse_args(argv)
 
 
@@ -314,22 +332,37 @@ def main(argv=None) -> int:
 
     labels, results, report = [], [], []
     for m in models:
-        name = label(m, cfg)
-        print(f"\n{name}: loading (the first time, it downloads it)...")
+        engine, label = engine_of(m), label_of(m, cfg)
+        print(f"\n{label}: loading (the first time, it downloads it)...")
         t0 = time.perf_counter()
         try:
-            run = runner(m, cfg)
-        except Exception as e:
-            print(f"  couldn't load {name}: {e}")
+            run = load_runner(m, cfg)
+        except ImportError as e:
+            if engine != "phonon":
+                print(f"  couldn't load {label}: {e}")
+                continue
+            from . import phonon
+
+            print(f"  left out: Phonon-2.5 isn't installed ({e}). To compare it too, close this window, open a "
+                  f"terminal in the TwoFace folder and run:\n    {phonon.install_command()}")
+            report += ["", f"{label}  left out: not installed (see README: Trying Phonon-2.5)"]
             continue
+        except Exception as e:
+            print(f"  couldn't load {label}: {e}")
+            continue
+        if engine == "phonon":
+            from . import phonon
+
+            if lang := phonon.unsupported_language(cfg):
+                print(f"  note: Phonon-2.5 doesn't understand {lang} (voice.language), so expect it to get it wrong.")
         load = time.perf_counter() - t0
         print("  warming up...")
         run(found[0][1], False)  # the first sentence a model hears is slow once; on stream that's long before you talk
         print(f"  transcribing {len(found)} sentences as if live...")
-        heard = replay(found, run, has_quick_way=has_quick_way(m))
-        labels.append(name)
+        heard = replay(found, run, has_quick_way=engine == "whisper")
+        labels.append(label)
         results.append(heard)
-        report += [""] + summary(name, load, heard)
+        report += [""] + summary(label, load, heard)
 
     if not results:
         return 1

@@ -154,8 +154,15 @@ def test_settings_offer_the_new_engines():
 
 
 def test_bench_knows_the_new_engines(cfg):
-    assert bench.label("cohere", cfg) == "Cohere Transcribe 2.0 nano"
-    assert bench.label("fluid", cfg) == "Fluid Speech Pro"
-    assert bench.label("qwen3", cfg) == "Qwen3-ASR 0.6B"
-    assert bench.label("small.en", with_language(cfg, "auto")) == "Whisper small"
-    assert "cohere" in bench.DEFAULT_MODELS and "fluid" in bench.DEFAULT_MODELS
+    assert [bench.engine_of(m) for m in ("cohere", "Fluid", "small")] == ["cohere", "fluid", "whisper"]
+    assert bench.label_of("cohere", cfg) == "Cohere Transcribe 2.0 nano"
+    assert bench.label_of("fluid", cfg) == "Fluid Speech Pro"
+    assert {"cohere", "fluid"} <= set(bench.DEFAULT_MODELS.split(","))
+
+
+def test_bench_runs_the_new_engines_like_twoface(cfg, monkeypatch):
+    monkeypatch.setattr(engines, "load", lambda key, cfg, report: FakeModel(f"heard by {key}"))
+    monkeypatch.setattr(engines, "speech_only", lambda audio: audio)
+    audio = np.zeros(SAMPLE_RATE, dtype="float32")
+    assert bench.load_runner("cohere", cfg)(audio, False) == "heard by cohere"
+    assert bench.load_runner("fluid", cfg)(audio, False) == "heard by fluid"
