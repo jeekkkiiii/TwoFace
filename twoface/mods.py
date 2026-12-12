@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from .viewers import COLORS, Viewer
 
 MAX_MODS = 5
-JOBS = ("settings", "polls", "questions", "memory")
+JOBS = ("settings", "polls", "questions", "memory", "all")
 JOB_LABELS = {"settings": "settings", "polls": "polls & reminders", "questions": "answers questions",
-              "memory": "remembers things"}
+              "memory": "remembers things", "all": "does everything"}
 ANSWERS = ("short", "detailed")
 CHATTY = {"rarely": 0.3, "sometimes": 0.7, "often": 1.5}
 NAME = re.compile(r"^[A-Za-z0-9_]{2,20}$")

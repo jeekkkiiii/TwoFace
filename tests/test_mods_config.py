@@ -30,6 +30,11 @@ def test_check_mods_rejects(team, words):
     assert words in errors["mods.team"]
 
 
+def test_all_job_saves():
+    clean, errors = settings.validate({"mods.team": [_mod(job="all")]}, True)
+    assert not errors and clean["mods.team"][0]["job"] == "all"
+
+
 def test_check_mods_fills_defaults():
     clean, errors = settings.validate({"mods.team": [_mod()]}, True)
     assert not errors

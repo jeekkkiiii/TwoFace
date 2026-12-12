@@ -132,14 +132,14 @@ The emotes belong to their creators, and Twitch, BTTV and 7TV host them. TwoFace
 - a one-word name,
 - a colour,
 - a personality,
-- a job (settings, polls & reminders, answering questions, or remembering things),
+- a job (settings, polls & reminders, answering questions, remembering things, or **all**: any of them),
 - short or detailed answers,
 - how chatty they are,
 - a catchphrase, a favourite emote and a backstory.
 
 Changes apply straight away. Mods show in chat with the mod badge: a white sword on green, on the overlay, the OBS dock and the control panel.
 
-Talk to them out loud. Start your sentence with "mods" ("mods, ...", "hey mods ...") for the whole team, or with a mod's name for just that one. The mod whose job fits answers in chat, in character. They can:
+Talk to them out loud. Start your sentence with "mods" ("mods, ...", "hey mods ...") for the whole team, or with a mod's name for just that one. The mod whose job fits answers in chat, in character; a mod whose job is **All** answers anything no other mod's job covers. They can:
 
 - **change settings** that don't need a restart: "mods, emote only on", "mods, make chat busy and hype", "mods, set my game to Elden Ring". This works for mood, speed, glazing, picture size, your stream description and more. The change is saved, just like in Settings,
 - **press the panel's buttons**: "mods, pause chat", "mods, clear chat", "mods, chat now",

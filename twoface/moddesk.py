@@ -83,7 +83,8 @@ Read what {who} said and reply with ONE JSON object and nothing else:
 
 - "for_us": false when {who} wasn't really talking to the mods ("mods are broken in this game", "Nova is so OP",
   talking about game mods). Then actions is [] and reply is "".
-- "mod": the mod {who} named, else the mod whose job fits the request best.
+- "mod": the mod {who} named, else the mod whose job fits the request best. A mod who "does everything" fits any
+  request, but a mod whose job is exactly that request comes first.
 - "actions", any of:
   {{"do": "set", "key": "<setting key>", "value": <new value>}}  change a setting (only the keys listed with each request;
      use the exact choices; a number for numbers; true/false for switches; a list of mood names for chat.mood)
@@ -183,7 +184,8 @@ class ModDesk:
         if suggested.lower() in by_name:
             return by_name[suggested.lower()]
         job = JOB_OF.get(str(actions[0].get("do")), "")
-        return next((m for m in team if m["job"] == job), team[0])
+        # The mod whose job it is, else one who does everything, else the first mod.
+        return next((m for m in team if m["job"] == job), next((m for m in team if m["job"] == "all"), team[0]))
 
     def _canned(self, actions, mod) -> str:
         text = self.rng.choice(CANNED.get(str(actions[0].get("do")), ["done"]))

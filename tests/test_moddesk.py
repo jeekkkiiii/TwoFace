@@ -249,3 +249,16 @@ async def test_batch_tells_chat_about_poll(cfg):
     await d.desk.start_poll(["a", "b"], 60, "which", "Nova")
     await d._one_batch()
     assert "A poll is running: which" in brain.seen[-1].poll
+
+
+async def test_all_job_takes_any_request(cfg):
+    base = {"color": "#FFFFFF", "answer": "short", "chatty": "rarely", "personality": "", "catchphrase": "",
+            "emote": "", "backstory": ""}
+    cfg.mods.team = [{**base, "name": "Rex", "job": "questions"}, {**base, "name": "Ace", "job": "all"},
+                     {**base, "name": "Nova", "job": "polls"}]
+    d, _ = make(cfg, None)
+    await say(d, "mods, emote only on")  # nobody's job is settings: the all-rounder takes it
+    assert d.emote_only is True and shown(d)[-1][0] == "Ace"
+    await say(d, "mods, poll: left or right")  # Nova's job is polls: she still comes first
+    assert shown(d)[-1][0] == "Nova"
+    assert {m["name"]: m["job"] for m in d.desk.public()["team"]}["Ace"] == "does everything"
