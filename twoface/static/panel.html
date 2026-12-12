@@ -97,6 +97,14 @@
   .chips button.sel { background: linear-gradient(135deg, var(--purple), var(--accent)); border-color: transparent; color: #fff; }
   .meter { height: 8px; background: var(--raised); border-radius: 4px; overflow: hidden; margin-top: 8px; }
   .meter div { height: 100%; background: var(--ok); transform: scaleX(0); transform-origin: left; transition: transform .12s linear; }
+  /* The PC's CPU and GPU use, under Voice: cyan, then amber when busy, red when maxed out */
+  .perf { display: flex; align-items: center; gap: 10px; }
+  .perf .meter { flex: 1; margin-top: 0; display: block; }
+  .perf .meter span { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 4px;
+                      transition: width .6s ease, background-color .3s; }
+  .perf .meter span.warn { background: var(--warn); } .perf .meter span.bad { background: var(--bad); }
+  .perf b { min-width: 42px; text-align: right; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .perf b.na { color: var(--dim); font-weight: 400; }
   .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   .stat { background: var(--raised); border-radius: 8px; padding: 8px 10px; }
   .stat b { display: block; font-size: 18px; }
@@ -188,6 +196,10 @@
           <i class="dot" id="d-voice"></i><span id="s-voice">-</span>
           <div class="meter"><div id="level"></div></div>
         </span>
+        <span class="k">CPU</span>
+        <span class="perf" title="How busy your PC's processor is"><span class="meter"><span id="cpu-bar"></span></span><b id="cpu-pct">-</b></span>
+        <span class="k">GPU</span>
+        <span class="perf" title="How busy your PC's graphics card is (the busiest part of it, like Task Manager shows)"><span class="meter"><span id="gpu-bar"></span></span><b id="gpu-pct">-</b></span>
       </div>
       <img id="shot" alt="Last screenshot chat saw">
     </section>
@@ -538,6 +550,15 @@
     bar.style.transform = "scaleX(" + v + ")";
   }
 
+  // CPU and GPU use, 0-100 (null when this PC can't tell us)
+  function perfBar(which, pct) {
+    const bar = $(which + "-bar"), label = $(which + "-pct"), known = typeof pct === "number";
+    bar.style.width = (known ? Math.min(100, Math.max(0, pct)) : 0) + "%";
+    bar.className = !known ? "" : pct >= 90 ? "bad" : pct >= 75 ? "warn" : "";
+    label.textContent = known ? Math.round(pct) + "%" : "n/a";
+    label.classList.toggle("na", !known);
+  }
+
   function onStatus(s) {
     $("s-brain").textContent = s.brain;
     $("s-brain").classList.toggle("stopped", !!s.stopped);
@@ -694,6 +715,9 @@
         onMods(ev);
       } else if (ev.type === "poll") {
         onPoll(ev);
+      } else if (ev.type === "perf") {
+        perfBar("cpu", ev.cpu);
+        perfBar("gpu", ev.gpu);
       } else if (ev.type === "mic") {
         $("s-voice").textContent = ev.status;
         setDot("d-voice", /^listening/.test(ev.status) ? (ev.speaking ? "ok" : "ok") : /loading|starting/.test(ev.status) ? "warn" : "bad");
