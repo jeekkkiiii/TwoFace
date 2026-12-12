@@ -229,16 +229,29 @@ The most useful settings, with their names in `config.toml`:
 | `server.host` | Keep `127.0.0.1`. Set `0.0.0.0` only if OBS runs on another PC: every URL then needs the access token TwoFace prints when it starts (`?token=...`, also saved in `access_token.txt`). |
 | `screen.resend_after` | While you talk, a new screenshot at most every this many seconds (default 15), unless the scene changes or you say "look". |
 
-**Overlay styles** go at the end of the Browser Source URL:
+**Overlay styles:** the easy way is **Chat style in OBS** under **Add to OBS** in the control panel. Pick a theme, font, alignment and so on, watch the live preview, then copy the URL into your Browser Source. Your choices are remembered. Or add the options to the end of the Browser Source URL yourself:
 
-- `?theme=clean`: just text with an outline. Also `bubble` and `light`. The default is `glass`.
+- `?theme=clean`: just text with an outline. Also `bubble`, `light`, `neon` (glowing cards), `pill` (names in tags), `terminal` (green console text) and `minimal` (small text, a thin line). The default is `glass`.
 - `&size=22`: bigger text.
+- `&font=serif`: also `mono`, `rounded`, `condensed` and `comic`, or the name of any font installed on your PC (`&font=Bahnschrift`).
+- `&align=right`: messages on the right. Also `center`.
+- `&order=down`: the newest message at the top instead of the bottom.
+- `&layout=stacked`: each name on its own line above its message.
+- `&anim=pop`: how new messages come in. Also `fade`, `side` and `none`. The default is `slide`.
 - `&fade=45`: messages fade out after 45 seconds.
+- `&max=20`: at most 20 messages on screen (default 40).
+- `&bg=40`: how solid the message boxes are, from `0` (no box) to `100` (solid).
+- `&radius=0`: square corners. Higher numbers are rounder.
+- `&gap=12`: more space between messages (default 6).
+- `&color=ffd54f`: the text colour (no `#`). `&accent=22d3ee`: the colour of the title, the poll card and the neon glow.
+- `&namecolor=0`: every name in the text colour instead of its own.
+- `&colon=0`: no `:` after names.
+- `&edge=0`: old messages don't fade out at the top edge.
 - `&header=Chat`: a small title above chat.
 - `&badges=0`: hide the mod/VIP/subscriber badges.
 - `&emotes=0`: show emote names as text instead of pictures.
 
-Example: `http://localhost:8765/overlay?theme=bubble&size=20&fade=60`
+Example: `http://localhost:8765/overlay?theme=neon&accent=22d3ee&size=20&align=right&fade=60`
 
 ## Usage and costs
 

@@ -7,8 +7,21 @@
 <!--
   OBS Browser Source. Options go in the URL, for example:
     http://localhost:8765/overlay?theme=clean&size=22&fade=45
-  theme   glass (default) | clean | light | bubble
+  theme   glass (default) | clean | light | bubble | neon | pill | terminal | minimal
   size    font size in px (default 18)
+  font    sans (default) | serif | mono | rounded | condensed | comic, or the name of a font installed on your PC
+  align   left (default) | right | center
+  order   up (default: newest at the bottom) | down (newest at the top)
+  anim    slide (default) | fade | pop | side | none: how new messages come in
+  layout  inline (default) | stacked: the name on its own line above the message
+  bg      how solid the message boxes are, 0-100 (default: the theme's own)
+  radius  corner roundness of the boxes in px (default: the theme's own)
+  gap     space between messages in px (default 6)
+  color   text colour, e.g. color=ffffff (no #) or a colour name
+  accent  colour of the header, poll card and neon glow, e.g. accent=22d3ee
+  namecolor  0 to show every name in the text colour instead of its own
+  colon   0 to hide the ':' after names
+  edge    0 to stop old messages fading out at the top edge
   fade    seconds before a message fades out, 0 = never (default 0)
   max     most messages kept on screen (default 40)
   header  optional title shown above chat, e.g. header=Chat
@@ -20,6 +33,8 @@
   :root {
     --size: 18px;
     --gap: 6px;
+    --accent: #a855f7;
+    --bg: 0.66;
     --font: "Inter", "Segoe UI", "Roboto", "Helvetica Neue", Arial, sans-serif;
   }
   html, body {
@@ -47,7 +62,7 @@
     text-transform: uppercase;
     color: #fff;
     background: rgba(11, 12, 16, 0.72);
-    border-left: 3px solid #a855f7;
+    border-left: 3px solid var(--accent);
     border-radius: 8px;
     align-self: flex-start;
   }
@@ -67,8 +82,24 @@
     overflow-wrap: anywhere;
     animation: in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
-  .msg.replay { animation: none; }
-  .msg.out { animation: out 0.6s ease forwards; }
+  .msg.replay { animation: none !important; }
+  .msg.out { animation: out 0.6s ease forwards !important; }
+  .anim-fade .msg { animation-name: fadein; }
+  .anim-pop .msg { animation-name: pop; animation-timing-function: cubic-bezier(0.3, 1.5, 0.5, 1); }
+  .anim-side .msg { animation-name: side; }
+  .anim-none .msg { animation: none; }
+  .order-down #chat { flex-direction: column-reverse; justify-content: flex-end;
+    -webkit-mask-image: linear-gradient(to top, transparent 0, #000 48px); mask-image: linear-gradient(to top, transparent 0, #000 48px); }
+  .order-down.anim-slide .msg { animation-name: indown; }
+  .no-edge #chat, .no-edge.order-down #chat { -webkit-mask-image: none; mask-image: none; }
+  .align-right .msg { align-self: flex-end !important; text-align: right; }
+  .align-center .msg { align-self: center !important; text-align: center; }
+  .align-right #header { align-self: flex-end; }
+  .align-center #header { align-self: center; }
+  .layout-stacked .head { display: block; font-size: 0.82em; margin-bottom: 1px; }
+  .layout-stacked .colon, .no-colon .colon { display: none; }
+  .no-colon .name { margin-right: 0.35em; }
+  .text-override .msg, .text-override.theme-bubble .text { color: var(--text) !important; }
   .name { font-weight: 700; }
   .colon { opacity: 0.7; margin-right: 0.3em; }
   .badges { display: inline-flex; gap: 3px; margin-right: 5px; vertical-align: -0.18em; }
@@ -83,9 +114,9 @@
   /* glass: dark see-through cards */
   .theme-glass .msg {
     color: #f3f3f7;
-    background: rgba(11, 12, 16, 0.66);
+    background: rgba(11, 12, 16, var(--bg));
     padding: 6px 11px;
-    border-radius: 10px;
+    border-radius: var(--radius, 10px);
     align-self: flex-start;
     max-width: calc(100% - 22px);
   }
@@ -97,9 +128,9 @@
   /* light: white cards */
   .theme-light .msg {
     color: #1d1f2e;
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, var(--bg-light, 0.92));
     padding: 6px 11px;
-    border-radius: 10px;
+    border-radius: var(--radius, 10px);
     align-self: flex-start;
     max-width: calc(100% - 22px);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
@@ -112,15 +143,67 @@
   .theme-bubble .text {
     display: inline-block;
     color: #f3f3f7;
-    background: rgba(29, 31, 46, 0.82);
+    background: rgba(29, 31, 46, var(--bg-bubble, 0.82));
     padding: 6px 12px;
-    border-radius: 4px 14px 14px 14px;
+    border-radius: 4px var(--radius, 14px) var(--radius, 14px) var(--radius, 14px);
   }
+  .align-right.theme-bubble .text { border-radius: var(--radius, 14px) 4px var(--radius, 14px) var(--radius, 14px); }
+  .align-right.theme-bubble .head { margin: 0 4px 2px 0; }
+  /* neon: dark cards with a glowing edge in the accent colour */
+  .theme-neon .msg {
+    color: #f3f3f7;
+    background: rgba(8, 6, 18, var(--bg));
+    padding: 6px 11px;
+    border-radius: var(--radius, 6px);
+    border-left: 3px solid var(--accent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent), inset 0 0 12px color-mix(in srgb, var(--accent) 18%, transparent);
+    align-self: flex-start;
+    max-width: calc(100% - 22px);
+  }
+  .align-right.theme-neon .msg { border-left: 0; border-right: 3px solid var(--accent); }
+  .theme-neon .name { text-shadow: 0 0 6px currentColor; }
+  /* pill: the name in a coloured tag, the message in a rounded pill */
+  .theme-pill .msg {
+    color: #f3f3f7;
+    background: rgba(20, 21, 31, var(--bg));
+    padding: 4px 14px 4px 4px;
+    border-radius: var(--radius, 999px);
+    align-self: flex-start;
+    max-width: calc(100% - 22px);
+  }
+  .theme-pill .head { display: inline-flex; align-items: center; margin-right: 6px; padding: 2px 10px 2px 6px;
+                      border-radius: var(--radius, 999px); background: rgba(255, 255, 255, 0.1); }
+  .theme-pill .name { color: #fff; }
+  .theme-pill .colon { display: none; }
+  .theme-pill .badges { margin-right: 5px; }
+  .theme-pill.layout-stacked .msg { border-radius: var(--radius, 16px); padding: 6px 12px; }
+  .theme-pill.layout-stacked .head { display: inline-flex; margin-bottom: 3px; }
+  /* terminal: green-on-black monospace, like a console log */
+  .theme-terminal .msg {
+    color: #b6f7c1;
+    background: rgba(4, 10, 6, var(--bg));
+    padding: 3px 9px;
+    border-radius: var(--radius, 3px);
+    align-self: stretch;
+    text-shadow: 0 0 4px rgba(80, 250, 123, 0.45);
+  }
+  .theme-terminal .head::before { content: "> "; color: #50fa7b; }
+  .theme-terminal .badges { display: none; }
+  /* minimal: small plain text, a thin line on the left, nothing else */
+  .theme-minimal .msg {
+    color: #fff;
+    padding: 1px 0 1px 9px;
+    border-left: 2px solid rgba(255, 255, 255, 0.35);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    font-size: 0.9em;
+  }
+  .align-right.theme-minimal .msg { border-left: 0; padding: 1px 9px 1px 0; border-right: 2px solid rgba(255, 255, 255, 0.35); }
+  .align-center.theme-minimal .msg { border-left: 0; padding: 1px 0; }
 
   /* A poll your mods are running: a card above chat. */
   #poll {
     display: none; margin: 12px 12px 0; padding: 10px 12px; border-radius: 12px;
-    color: #f3f3f7; background: rgba(11, 12, 16, 0.78); border: 1px solid rgba(168, 85, 247, 0.55);
+    color: #f3f3f7; background: rgba(11, 12, 16, 0.78); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
     font-size: 0.85em; animation: in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
   #poll.show { display: block; }
@@ -140,6 +223,24 @@
     from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: none; }
   }
+  @keyframes indown {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pop {
+    from { opacity: 0; transform: scale(0.85); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes side {
+    from { opacity: 0; transform: translateX(-24px); }
+    to { opacity: 1; transform: none; }
+  }
+  .align-right.anim-side .msg { animation-name: side-r; }
+  @keyframes side-r {
+    from { opacity: 0; transform: translateX(24px); }
+    to { opacity: 1; transform: none; }
+  }
   @keyframes out {
     to { opacity: 0; transform: translateX(-8px); }
   }
@@ -154,7 +255,8 @@
 <script>
 (() => {
   const params = new URLSearchParams(location.search);
-  const theme = ["glass", "clean", "light", "bubble"].includes(params.get("theme")) ? params.get("theme") : "glass";
+  const pick = (key, allowed) => allowed.includes(params.get(key)) ? params.get(key) : allowed[0];
+  const theme = pick("theme", ["glass", "clean", "light", "bubble", "neon", "pill", "terminal", "minimal"]);
   const fade = Math.max(0, Number(params.get("fade") || 0));
   const max = Math.max(5, Number(params.get("max") || 40));
   const showBadges = params.get("badges") !== "0";
@@ -162,8 +264,53 @@
   const showEmotes = params.get("emotes") !== "0";
   let emotes = new Map();  // emote name -> picture URL
 
-  document.getElementById("wrap").classList.add("theme-" + theme);
-  document.documentElement.style.setProperty("--size", size + "px");
+  const showNameColor = params.get("namecolor") !== "0";
+
+  const wrap = document.getElementById("wrap");
+  const root = document.documentElement.style;
+  wrap.classList.add("theme-" + theme,
+                     "align-" + pick("align", ["left", "right", "center"]),
+                     "order-" + pick("order", ["up", "down"]),
+                     "anim-" + pick("anim", ["slide", "fade", "pop", "side", "none"]),
+                     "layout-" + pick("layout", ["inline", "stacked"]));
+  if (params.get("colon") === "0") wrap.classList.add("no-colon");
+  if (params.get("edge") === "0") wrap.classList.add("no-edge");
+  root.setProperty("--size", (size > 0 ? size : 18) + "px");
+
+  const FONTS = {
+    serif: 'Georgia, "Times New Roman", serif',
+    mono: '"Cascadia Mono", Consolas, "SF Mono", Menlo, monospace',
+    rounded: '"Nunito", "Varela Round", "Arial Rounded MT Bold", "Segoe UI", sans-serif',
+    condensed: '"Bahnschrift SemiCondensed", "Roboto Condensed", "Arial Narrow", sans-serif',
+    comic: '"Comic Neue", "Comic Sans MS", "Chalkboard SE", cursive',
+  };
+  const font = (params.get("font") || "").trim();
+  if (FONTS[font]) root.setProperty("--font", FONTS[font]);
+  else if (!font && theme === "terminal") root.setProperty("--font", FONTS.mono);
+  else if (font && font !== "sans" && /^[\w .\-]{1,60}$/.test(font)) root.setProperty("--font", `"${font}", sans-serif`);
+
+  // Colours: "22d3ee" (OBS URLs can't easily hold "#"), "#22d3ee" or a CSS colour name.
+  function colour(v) {
+    if (!v) return null;
+    v = v.trim();
+    if (/^[0-9a-f]{3,8}$/i.test(v)) v = "#" + v;
+    return CSS.supports("color", v) ? v : null;
+  }
+  const accent = colour(params.get("accent"));
+  if (accent) root.setProperty("--accent", accent);
+  const textColour = colour(params.get("color"));
+  if (textColour) { root.setProperty("--text", textColour); wrap.classList.add("text-override"); }
+  const num = (key, lo, hi) => {
+    const raw = params.get(key);
+    if (raw === null || raw === "" || isNaN(Number(raw))) return null;
+    return Math.min(hi, Math.max(lo, Number(raw)));
+  };
+  const bg = num("bg", 0, 100);
+  if (bg !== null) for (const v of ["--bg", "--bg-light", "--bg-bubble"]) root.setProperty(v, String(bg / 100));
+  const radius = num("radius", 0, 40);
+  if (radius !== null) root.setProperty("--radius", radius + "px");
+  const gap = num("gap", 0, 40);
+  if (gap !== null) root.setProperty("--gap", gap + "px");
   if (params.get("header")) {
     const h = document.getElementById("header");
     h.textContent = params.get("header");
@@ -216,7 +363,7 @@
       head.appendChild(b);
     }
     const name = el("span", "name", ev.name);
-    name.style.color = ev.color;
+    if (showNameColor) name.style.color = ev.color;
     head.appendChild(name);
     head.appendChild(el("span", "colon", ":"));
     msg.appendChild(head);
