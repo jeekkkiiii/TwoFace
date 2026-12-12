@@ -274,14 +274,14 @@ To compare, look at `twoface.log`: each line says how long it took to transcribe
 
 ### Which speech-to-text model suits my PC?
 
-Double-click `bench.bat` (elsewhere: `.venv/bin/python -m twoface.bench`). It compares Whisper `small` (what TwoFace uses on the CPU now), Whisper `medium` and Qwen3-ASR on your voice and your PC, all on the CPU:
+Double-click `bench.bat` (elsewhere: `.venv/bin/python -m twoface.bench`). It compares Whisper `small` (what TwoFace uses on the CPU now), Whisper `medium`, Qwen3-ASR and Phonon-2.5 on your voice and your PC, all on the CPU (Phonon-2.5 only once it's installed, see [Trying Phonon-2.5](#trying-phonon-25-instead-of-whisper); until then it's left out and the comparison says how to add it):
 
 1. **The first time, it records you for a minute.** Talk like you do on stream: quick reactions, longer sentences, the names of your games and friends. It's saved as `bench-recording.wav`, and every later run reuses it, so each model hears exactly the same words.
 2. **Run it again while your game and OBS are running.** That's the result that counts: it's what your stream would be like.
 
-For each model it says how long a sentence takes, how long until chat would have your words, and how often it would fall behind (do the quicker, less accurate way, or skip sentences), the same as on stream. Then it lists what each model heard, sentence by sentence, so you can see which gets your words right. Results are also added to `bench-results.txt`. The models download the first time (`medium` about 1.5 GB, Qwen3-ASR about 880 MB).
+For each model it says how long a sentence takes, how long until chat would have your words, and how often it would fall behind (do the quicker, less accurate way, or skip sentences), the same as on stream. Then it lists what each model heard, sentence by sentence, so you can see which gets your words right. Results are also added to `bench-results.txt`. The models download the first time (`medium` about 1.5 GB, Qwen3-ASR about 880 MB, Phonon-2.5 about 160 MB).
 
-`bench.bat --record` records a new minute; `bench.bat --models small,qwen3` compares only those (any Whisper model name, and `qwen3`).
+`bench.bat --record` records a new minute; `bench.bat --models small,phonon` compares only those (any Whisper model name, `qwen3` and `phonon`).
 
 ### Trying Phonon-2.5 instead of Whisper
 
@@ -313,7 +313,7 @@ For each model it says how long a sentence takes, how long until chat would have
 - **On the CPU**, using at most 4 cores while `performance.game_first` is on, so your game and OBS keep the rest and the graphics card. (On a Mac with Apple silicon it runs on the Mac's graphics chip instead.) `voice.whisper_model` and `voice.device` don't apply to it.
 - **Punctuation and capitals**, and `voice.words` works like with Whisper (Phonon-2.5 uses the first 25).
 
-Compare it in `twoface.log` the same way as Qwen3-ASR. The Phonon-2.5 model is © Fermion Research, released under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) and based on NVIDIA's parakeet-tdt-0.6b-v3.
+Compare it in `twoface.log` the same way as Qwen3-ASR, or side by side with Whisper using [`bench.bat`](#which-speech-to-text-model-suits-my-pc). The Phonon-2.5 model is © Fermion Research, released under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) and based on NVIDIA's parakeet-tdt-0.6b-v3.
 
 ## Troubleshooting
 
