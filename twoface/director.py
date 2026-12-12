@@ -22,6 +22,7 @@ from .chatstyle import (DEFAULT_EMOTES, GROUP_OF, fix_emotes, is_repeat, overuse
                         wave_echo, wave_token)
 from .moods import OLD_TONES, emotes_only, parse_moods
 from .screen import Grabber, Shot, _fingerprint, looks_same, shrink
+from .memory import Memory
 from .viewers import Crowd, Viewer, kind
 
 log = logging.getLogger("twoface.director")
@@ -65,6 +66,7 @@ KEEP_LEFTOVERS = 3  # unshown messages from an older batch that still get shown 
 CHAT_LINES = 10  # recent chat messages Claude sees with each batch
 TALK_LINES = 6  # and at most this many of your own recent lines, mixed in where you said them
 TALK_WINDOW = 180  # seconds: your older lines are left out
+MEMORY_EVERY = 180  # seconds: a new memory from the stream this often (when something happened)
 REPEAT_WINDOW = 40  # a message saying the same as one of the last this many is dropped
 TYPING = 0.035  # seconds per character: a long message takes longer to type than "W"
 MAX_TYPING = 3.5
@@ -95,6 +97,8 @@ class Director:
         self.history: deque[dict] = deque(maxlen=50)  # same, as overlay events, for reconnecting overlays
         self.transcript: deque[tuple[float, str, str, bool]] = deque(maxlen=50)  # (time, text, "you", to chat)
         self.notes: deque[tuple[float, str]] = deque(maxlen=10)
+        self.memory = Memory()  # the memory box
+        self._last_memory_at = self.started
         self.last_shot: Shot | None = None
         self._last_sent_print = None  # fingerprint, scene and time of the last picture Claude saw
         self._last_sent_scene = ""
@@ -201,6 +205,25 @@ class Director:
         self.paused = paused
         if paused:
             self._pending.clear()
+
+    # ---- the memory box -------------------------------------------------------------------
+
+    def memory_event(self) -> dict:
+        return {"type": "memory", "items": self.memory.public(self.started), "limit": self.memory.limit}
+
+    async def add_memory(self, text: str, source: str) -> dict | None:
+        item = self.memory.add(text, source)
+        if item is not None:
+            await self.hub.to_panels(self.memory_event())
+        return item
+
+    async def edit_memory(self, item_id, text: str) -> None:
+        if self.memory.edit(item_id, text):
+            await self.hub.to_panels(self.memory_event())
+
+    async def delete_memory(self, item_id) -> None:
+        if self.memory.delete(item_id):
+            await self.hub.to_panels(self.memory_event())
 
     async def clear_chat(self) -> None:
         self._pending.clear()
@@ -338,6 +361,8 @@ class Director:
             cast=[(v.name, kind(v)) for v in cast],
             arrived=list(self.crowd.arrived),
             overused=overused(self._recent_texts(), names),
+            memories=self.memory.texts(),
+            want_memory=time.time() - self._last_memory_at >= MEMORY_EVERY,
         )
         self._begin(trigger, spread, ctx.count)
         if getattr(self.brain, "streams", False):
@@ -364,6 +389,11 @@ class Director:
             for user, text in batch.messages[batch.streamed:]:  # whatever wasn't handed over while writing
                 self._add(user, text)
         self._end()
+        if ctx.want_memory and batch is not None:
+            # Nothing worth remembering: nothing is pushed out, and the next memory is due a full round later.
+            self._last_memory_at = time.time()
+            if batch.memory:
+                await self.add_memory(batch.memory, "stream")
         if to_chat and batch:
             # You'll read chat's answers and reply to them ("no? okay"): that's still talking to chat.
             follow = max(0.0, float(getattr(self.cfg.chat, "follow_up", 20)))
