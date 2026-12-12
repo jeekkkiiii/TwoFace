@@ -220,3 +220,48 @@ async def test_save_refreshes_quick_buttons(app_client):
     await ws.send_json({"type": "settings_save", "values": {"chat.speed": "busy"}})
     await first_of_type(ws, "settings")
     assert director.pushes == 1
+
+
+class StubCall:
+    def __init__(self):
+        self.changes, self.asked = 0, 0
+        self.status = "Discord: off"
+
+    def settings_changed(self):
+        self.changes += 1
+
+    async def people(self):
+        self.asked += 1
+        return [{"id": "111111111111111111", "name": "Jeki", "channel": "Gaming"}]
+
+
+async def test_discord_listen_quick_toggle(app_client):
+    client, path, _, director, _ = app_client
+    director.call = StubCall()
+    ws = await panel(client)
+    await ws.send_json({"type": "discord_listen", "value": True})
+    assert (await first_of_type(ws, "settings"))["values"]["discord.listen"] is True
+    assert director.call.changes == 1
+    await asyncio.sleep(1.4)
+    assert tomllib.loads(path.read_text())["discord"]["listen"] is True
+
+
+async def test_discord_people(app_client):
+    client, _, _, director, _ = app_client
+    director.call = StubCall()
+    ws = await panel(client)
+    await ws.send_json({"type": "discord_people"})
+    r = await first_of_type(ws, "discord_people")
+    assert r["people"][0]["name"] == "Jeki"
+
+
+async def test_discord_people_local_only(app_client, monkeypatch):
+    client, _, _, director, _ = app_client
+    director.call = StubCall()
+    monkeypatch.setattr(server, "is_local", lambda request: False)
+    ws = await panel(client)
+    await first_of_type(ws, "hello")
+    await ws.send_json({"type": "discord_people"})
+    with pytest.raises(asyncio.TimeoutError):
+        await first_of_type(ws, "discord_people", timeout=0.5)
+    assert director.call.asked == 0

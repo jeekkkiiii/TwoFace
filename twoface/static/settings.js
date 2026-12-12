@@ -7,6 +7,8 @@
 
   let schema = [], groups = [], values = {}, pending = new Set(), canEdit = false, mics = [];
   let moodsAbout = {}, categories = [];
+  let discordPeople = [];  // who's in voice on Discord, for "You on Discord"
+  const discordPickers = new Set();  // repaint these when the list comes in
   const fields = new Map();    // key -> { setting, box, control }
   const touched = new Map();   // key -> the value you typed but haven't saved
   let errors = {};
@@ -64,6 +66,39 @@
     };
   }
 
+  function discordPicker(s, changed) {
+    // "You on Discord": the people in voice channels the bot can see. Saved as the account's ID.
+    const sel = el("select", { "aria-label": s.label });
+    let cur = "";
+    const paint = () => {
+      const opts = [["", "Not picked"], ...discordPeople.map((p) => [p.id, `${p.name} — ${p.channel}`])];
+      if (cur && !discordPeople.some((p) => p.id === cur)) opts.push([cur, "Saved: " + cur]);
+      sel.replaceChildren(...opts.map(([v, l]) => new Option(l, v)));
+      sel.value = cur;
+    };
+    sel.onchange = () => { cur = sel.value; changed(); };
+    const refresh = el("button", { type: "button", text: "Refresh list", onclick: () => T.send({ type: "discord_people" }) });
+    const hint = el("span", { class: "hint", text: "" });
+    const picker = { paint, hint };
+    discordPickers.add(picker);
+    paint();
+    T.send({ type: "discord_people" });
+    return {
+      el: el("div", { class: "row" }, sel, refresh, hint),
+      get: () => cur,
+      set: (v) => { cur = v ?? ""; paint(); },
+    };
+  }
+
+  T.on("discord_people", (ev) => {
+    discordPeople = Array.isArray(ev.people) ? ev.people : [];
+    for (const p of discordPickers) {
+      if (!p.hint.isConnected) { discordPickers.delete(p); continue; }
+      p.paint();
+      p.hint.textContent = discordPeople.length ? "" : "Nobody found: save the bot token, join a voice channel, then Refresh.";
+    }
+  });
+
   function control(s, changed) {
     switch (s.kind) {
       case "bool":
@@ -92,6 +127,7 @@
       case "choice_or_text":
         return selectWithOther(s, s.choices.map((c) => [c, c === "" ? (EMPTY_LABEL[s.key] || "None") : c]),
                                "Other...", changed);
+      case "discord_me": return discordPicker(s, changed);
       case "mic":
         return selectWithOther(s, [["", "System default"], ...mics.map((m) => [m, m])], "Other (name or number)...", changed);
       case "category": {

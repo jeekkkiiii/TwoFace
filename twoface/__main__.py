@@ -144,6 +144,23 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
         listener.start()
         voice_ref["listener"] = listener
 
+    # Friends in your Discord call share your speech-to-text engine (your lines first). With the browser mic or
+    # voice off there's none loaded, so Whisper is loaded for them the first time a friend talks.
+    def get_transcriber():
+        if "listener" in voice_ref:
+            return voice_ref["listener"].transcriber
+        if "friends_stt" not in voice_ref:
+            from .voice import Transcriber
+
+            voice_ref["friends_stt"] = Transcriber(cfg, loop, "whisper")
+        return voice_ref["friends_stt"]
+
+    from .discord_call import DiscordCall
+
+    call = DiscordCall(cfg, director, get_transcriber)
+    director.call = call
+    call.settings_changed()
+
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
     token = access_token(cfg)
     q = f"?token={token}" if token else ""
@@ -221,6 +238,12 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
             t.cancel()
         if "listener" in voice_ref:
             voice_ref["listener"].stop()
+        if "friends_stt" in voice_ref:
+            voice_ref["friends_stt"].stop()
+        try:
+            await asyncio.wait_for(call.stop(), 5)  # leave the Discord call, log the bot out
+        except Exception:  # noqa: BLE001
+            log.debug("Discord didn't stop cleanly", exc_info=True)
         if hub.saver is not None:
             hub.saver.flush()  # a quick-button change still waiting to be saved
         if hasattr(brain, "close"):

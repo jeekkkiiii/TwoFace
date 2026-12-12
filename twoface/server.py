@@ -383,6 +383,15 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             quick({"chat.glaze": cmd["value"]})
         elif kind == "emote_only" and isinstance(cmd.get("value"), bool):
             quick({"chat.emote_only": cmd["value"]})
+        elif kind == "discord_listen" and isinstance(cmd.get("value"), bool):
+            quick({"discord.listen": cmd["value"]})
+        elif kind == "discord_people":
+            # Who's in voice, for picking yourself in Settings. From this PC only: it's your friends' names.
+            call = getattr(d, "call", None)
+            people = await call.people() if local and call is not None else None
+            if people is not None:
+                await reply(ws, {"type": "discord_people", "people": people})
+            return
         elif kind == "category" and isinstance(cmd.get("value"), str):
             quick({"streamer.category": categories.clean(cmd["value"])}, save=False)  # kept in twoface_state.json
         elif kind == "emotes_download" and emotes is not None and not emotes.busy:
@@ -391,7 +400,7 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
             task.add_done_callback(background.discard)
         elif kind == "emote_delete" and emotes is not None and isinstance(cmd.get("name"), str):
             await emotes.remove(cmd["name"])
-        if kind in ("speed", "mood", "glaze", "emote_only", "category"):
+        if kind in ("speed", "mood", "glaze", "emote_only", "category", "discord_listen"):
             await settings_changed()
         await d.push_status()
 

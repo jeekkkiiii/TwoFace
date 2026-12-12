@@ -39,6 +39,27 @@ async function openSettings(page) {
 }
 
 const scenarios = {
+  async heard_friend(page) {
+    // A TwoFace that sends the hello, then a friend's line from the Discord call.
+    await page.routeWebSocket(/.*/, (ws) => {
+      ws.send(JSON.stringify({ ...hello, transcript: [] }));
+      ws.send(JSON.stringify({ type: "transcript", t: 1, text: "push b", source: "Sam", to_chat: false }));
+      ws.send(JSON.stringify({ type: "transcript", t: 2, text: "chat left", source: "you", to_chat: true }));
+    });
+    await page.goto(ORIGIN + "/panel");
+    await page.waitForFunction(() => document.querySelectorAll("#heard .line").length >= 2, null, { timeout: 5000 });
+    return { lines: await page.locator("#heard .line").allTextContents() };
+  },
+
+  async discord_picker(page) {
+    await openSettings(page);
+    await page.evaluate(() => window.TwoFace.emit({ type: "discord_people", people: [
+      { id: "111111111111111111", name: "Jeki", channel: "Gaming" }] }));
+    const options = await page.locator('.field[data-key="discord.me"] select option').allTextContents();
+    await page.selectOption('.field[data-key="discord.me"] select', "111111111111111111");
+    return { options, bar: await barText(page) };
+  },
+
   async save_while_disconnected(page) {
     await openSettings(page);
     await page.fill('.field[data-key="streamer.name"] input', "Someone else");

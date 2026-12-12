@@ -63,3 +63,14 @@ def test_port_change_waits_for_the_new_address(hello_file):
     assert r["urlWhileDown"] == "http://twoface.test:8765/panel"  # didn't leave for an error page
     assert r["pollsWhileDown"] >= 2 and r["pagesWhileDown"] == 0
     assert r["urlAfter"] == "http://twoface.test:9001/panel" and "TwoFace" in r["title"]
+
+
+def test_heard_shows_friends_by_name(hello_file):
+    lines = run("heard_friend", hello_file)["lines"]
+    assert any("Sam" in line and "push b" in line for line in lines)
+    assert not any("chat left" in line and "Sam" in line for line in lines)
+
+
+def test_discord_picker_lists_people(hello_file):
+    r = run("discord_picker", hello_file)
+    assert r["options"] == ["Not picked", "Jeki — Gaming"]

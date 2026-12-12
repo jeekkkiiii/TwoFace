@@ -67,6 +67,7 @@
   <button id="now" title="Chat writes a batch right now">Chat now</button>
   <button id="emote" title="Viewers only type emotes and emoji">Emote only</button>
   <button id="glaze" title="Chat showers you with compliments">Glazing</button>
+  <button id="discord" title="Chat hears your friends in your Discord voice channel">Discord</button>
   <button id="clear" title="Clear chat, here and on stream">Clear</button>
 </div>
 <div id="state">connecting...</div>
@@ -136,12 +137,14 @@
     else $("more").style.display = "block";
   }
 
-  let ws = null, paused = false, emote = false, glaze = false;
+  let ws = null, paused = false, emote = false, glaze = false, discord = false;
   let emotes = new Map();  // emote name -> picture URL
   const send = (cmd) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(cmd)); };
 
   function onStatus(s) {
-    paused = !!s.paused; emote = !!s.emote_only; glaze = !!s.glaze;
+    paused = !!s.paused; emote = !!s.emote_only; glaze = !!s.glaze; discord = !!s.discord_listen;
+    $("discord").classList.toggle("on", discord);
+    if (s.discord) $("discord").title = s.discord;
     $("pause").textContent = paused ? "Resume" : "Pause";
     $("pause").classList.toggle("on", paused);
     $("emote").classList.toggle("on", emote);
@@ -156,6 +159,7 @@
   $("now").onclick = () => send({ type: "trigger" });
   $("emote").onclick = () => send({ type: "emote_only", value: !emote });
   $("glaze").onclick = () => send({ type: "glaze", value: !glaze });
+  $("discord").onclick = () => send({ type: "discord_listen", value: !discord });
   $("clear").onclick = () => send({ type: "clear" });
   $("say").onsubmit = (e) => {
     e.preventDefault();
