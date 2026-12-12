@@ -90,3 +90,15 @@
 .field .ctl > .seg, .field .ctl > select, .field .ctl > input[type=number] { align-self: flex-start; }
 .field .ctl > select { min-width: 220px; }
 #settings-view .set-bar button:disabled { opacity: .4; cursor: default; }
+
+.mods { display: flex; flex-direction: column; gap: 8px; }
+.modcard { background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.modcard[open] { padding-bottom: 12px; }
+.modcard summary { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.modcard .swatch { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.modcard .modname { font-weight: 700; }
+.modcard summary .help { margin: 0; }
+.modrow { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: start; margin-top: 10px; }
+.modrow > label { color: var(--dim); font-size: 12.5px; padding-top: 8px; }
+.modrow input[type=text] { width: 100%; }
+.modrow input[type=color] { width: 48px; height: 32px; padding: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }

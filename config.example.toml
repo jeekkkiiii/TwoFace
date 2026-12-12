@@ -100,6 +100,16 @@ seed = 7
 # ]
 regulars = []
 
+[mods]
+# Your mods: talk to them out loud ("mods, emote only on", "Nova, poll: left or right"). Easiest to change
+# in the control panel: Settings > Mods. Leave team out to get the 3 starter mods; team = [] for none. Example:
+# team = [
+#   { name = "Biscuit", color = "#4DABF7", personality = "dry, protective of the streamer", job = "settings",
+#     answer = "short", chatty = "sometimes", catchphrase = "hydrate or diedrate", emote = "Okayge",
+#     backstory = "modded since day one" },
+# ]
+# job: settings, polls, questions or memory.  answer: short or detailed.  chatty: rarely, sometimes or often.
+
 [screen]
 # Where chat "watches" from:
 #   "obs"     what OBS is sending to stream (recommended, needs OBS WebSocket turned on, see below)

@@ -180,8 +180,75 @@
         return { el: el("div", { class: "ctl" }, list, el("div", {}, add)), get: clean,
                  set: (v) => { rows = (v || []).map((r) => ({ ...r, badges: [...(r.badges || [])] })); paint(); } };
       }
+      case "mods": return modsEditor(changed);
     }
     return { el: el("span", { class: "help", text: "Edit this one in config.toml." }), get: () => undefined, set: () => {} };
+  }
+
+  // ---- your mods: one card each ----
+  const MAX_MODS = 5;
+  const JOBS = [["settings", "Settings"], ["polls", "Polls & reminders"], ["questions", "Answers questions"],
+                ["memory", "Remembers things"]];
+  const MOD_COLORS = ["#4DABF7", "#DA77F2", "#69DB7C", "#FFA94D", "#FF6B6B"];
+  const MOD_FIELDS = ["name", "color", "personality", "job", "answer", "chatty", "catchphrase", "emote", "backstory"];
+  function modsEditor(changed) {
+    let rows = [], open = new Set([0]);
+    const list = el("div", { class: "mods" });
+    const add = el("button", { type: "button", text: "+ Add mod", onclick: () => {
+      rows.push({ name: "", color: MOD_COLORS[rows.length % MOD_COLORS.length], job: "settings", answer: "short",
+                  chatty: "sometimes", personality: "", catchphrase: "", emote: "", backstory: "" });
+      open.add(rows.length - 1); paint(); changed();
+    } });
+    const pick = (r, key, options, after) => {
+      const c = seg(options, () => { r[key] = c.get(); after(); changed(); });
+      c.set(r[key]); return c.el;
+    };
+    const text = (r, key, max, placeholder, after) => el("input", { type: "text", maxlength: max, placeholder,
+      value: r[key] || "", oninput: (e) => { r[key] = e.target.value; if (after) after(); changed(); } });
+    const line = (label, ctl, help) => el("div", { class: "modrow" }, el("label", { text: label }),
+      el("div", {}, ctl, help ? el("div", { class: "help", text: help }) : null));
+    function paint() {
+      list.replaceChildren(...rows.map((r, i) => {
+        const title = el("span", { class: "modname" });
+        const dot = el("span", { class: "swatch" });
+        const head = () => { title.textContent = r.name || "New mod"; dot.style.background = r.color;
+                             jobTag.textContent = (JOBS.find(([v]) => v === r.job) || JOBS[0])[1]; };
+        const jobTag = el("span", { class: "help" });
+        const card = el("details", { class: "modcard", ontoggle: (e) => {
+          if (e.target.open) open.add(i); else open.delete(i);
+        } },
+          el("summary", {}, dot, title, jobTag),
+          line("Name", text(r, "name", 20, "One word, like Biscuit", head),
+               "What you call them: start a sentence with it to talk to just this mod."),
+          line("Colour", el("input", { type: "color", value: r.color || "#4DABF7",
+                                       oninput: (e) => { r.color = e.target.value; head(); changed(); } })),
+          line("Personality", text(r, "personality", 200, "dry, protective of the streamer, hates backseaters")),
+          line("Job", pick(r, "job", JOBS, head), 'When you say "mods, ...", the mod whose job fits answers.'),
+          line("How they answer", pick(r, "answer", [["short", "Short"], ["detailed", "Detailed"]], () => {}),
+               "Detailed mods may write longer answers to your questions."),
+          line("How chatty", pick(r, "chatty", [["rarely", "Rarely"], ["sometimes", "Sometimes"], ["often", "Often"]], () => {}),
+               "How often they chat between your commands."),
+          line("Catchphrase", text(r, "catchphrase", 60, "hydrate or diedrate")),
+          line("Favourite emote", text(r, "emote", 30, "Okayge")),
+          line("Backstory", text(r, "backstory", 200, "modded since day one, owns three cats")),
+          el("div", { class: "modrow" }, el("span"), el("div", {}, el("button", { type: "button", text: "Remove " + (r.name || "this mod"),
+            onclick: () => { rows.splice(i, 1); open = new Set([...open].filter((j) => j !== i).map((j) => j > i ? j - 1 : j));
+                             paint(); changed(); } }))));
+        card.open = open.has(i);
+        head();
+        return card;
+      }));
+      if (!rows.length) list.append(el("p", { class: "help", text: "No mods: lines starting with \"mods\" are just talk to chat." }));
+      add.disabled = rows.length >= MAX_MODS;
+      add.title = add.disabled ? `${MAX_MODS} mods at most` : "";
+    }
+    const clean = () => rows.map((r) => {
+      const out = {};
+      for (const k of MOD_FIELDS) out[k] = typeof r[k] === "string" ? r[k].trim() : r[k];
+      return out;
+    });
+    return { el: el("div", { class: "ctl" }, list, el("div", {}, add)), get: clean,
+             set: (v) => { rows = (v || []).map((r) => ({ ...r })); paint(); } };
   }
 
   // ---- building the page ----

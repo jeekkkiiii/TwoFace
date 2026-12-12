@@ -111,7 +111,31 @@
   .line .t { color: var(--dim); font-size: 11px; margin-right: 6px; }
   .line .src { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 1px 6px; margin-right: 6px;
                border-radius: 999px; color: var(--cyan); background: rgba(34, 211, 238, .14); }
-  #notes { margin: 0; padding-left: 18px; color: var(--dim); line-height: 1.5; }
+  /* Chat's memory and the mods */
+  #mem-list { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+  .mem { display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px; align-items: start;
+         padding: 6px 8px; border-radius: 8px; background: var(--raised); line-height: 1.4; }
+  .mem .t { color: var(--dim); font-size: 11px; padding-top: 2px; font-variant-numeric: tabular-nums; }
+  .mem .txt { overflow-wrap: anywhere; cursor: text; border-radius: 4px; outline: none; }
+  .mem .txt:focus { box-shadow: 0 0 0 2px var(--purple); padding: 0 3px; }
+  .mem .x, .rem .x { padding: 0 6px; line-height: 18px; font-size: 13px; border-radius: 6px; background: transparent; border-color: transparent; color: var(--dim); }
+  .mem .x:hover, .rem .x:hover { color: var(--text); border-color: var(--line-hi); }
+  .mtag { font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px;
+         border-radius: 999px; align-self: start; margin-top: 1px; }
+  .mtag.stream { color: var(--cyan); background: rgba(34, 211, 238, .14); }
+  .mtag.you { color: var(--pink); background: rgba(232, 121, 249, .14); }
+  .mtag.typed { color: var(--warn); background: rgba(242, 179, 61, .14); }
+  #mem-count { float: right; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .team { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mod-chip { padding: 4px 10px; border-radius: 999px; background: var(--raised); border: 1px solid var(--line); font-weight: 700; }
+  .mod-chip small { font-weight: 400; color: var(--dim); margin-left: 4px; }
+  .sub { color: var(--dim); font-size: 12px; margin: 12px 0 6px; }
+  .rem { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+  .rem .due { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .pbar { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 4px 0; }
+  .pbar .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+  .pbar .bar div { height: 100%; background: linear-gradient(90deg, var(--purple), var(--cyan)); transition: width .4s ease; }
+  .line .src.mods { color: var(--pink); background: rgba(232, 121, 249, .14); }
   .empty { color: var(--dim); font-style: italic; }
   .plan { margin: 0 0 10px; color: var(--text); }
   .warnbox { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; line-height: 1.45;
@@ -232,9 +256,21 @@
   </div>
 
   <div class="col right">
-    <section>
-      <h2>What chat thinks is happening</h2>
-      <ul id="notes"><li class="empty">Nothing yet.</li></ul>
+    <section id="memory-box">
+      <h2>Chat's memory <span id="mem-count">0/10</span></h2>
+      <div class="row"><input type="text" id="mem-add" maxlength="200" placeholder="Something chat should remember, then Enter"></div>
+      <div id="mem-list"><span class="empty">Nothing yet. Chat adds a memory every 3 minutes when something happens.</span></div>
+      <p class="hint">Newest first, 10 at most: a new one pushes the oldest out. Click a memory to edit it.
+        Say "mods, remember ..." to add one out loud.</p>
+    </section>
+
+    <section id="mods-box">
+      <h2>Mods</h2>
+      <div class="team" id="mod-team"><span class="empty">No mods. Add some in Settings &gt; Mods.</span></div>
+      <div id="mod-poll" hidden><div class="sub" id="mod-poll-title">Poll</div><div id="mod-poll-bars"></div></div>
+      <div id="mod-rems-wrap" hidden><div class="sub">Reminders</div><div id="mod-rems"></div></div>
+      <p class="hint">Talk to them: "mods, emote only on", "mods, poll: left or right", "Nova, remind me in 20 minutes
+        to drink water", or ask them anything. Lines that start with a mod's name or "mods," go to them.</p>
     </section>
 
     <section>
@@ -454,6 +490,7 @@
 
   function heardLine(e) {
     const nodes = [span("t", time(e.t))];
+    if (e.to_mods) { const tag = span("src mods", "TO MODS"); tag.title = "Said to your mods: they act on it and answer."; nodes.push(tag); }
     if (e.to_chat) { const tag = span("src", "TO CHAT"); tag.title = "Said to chat: they answer. Lines without this tag, chat only reacts to, like viewers watching."; nodes.push(tag); }
     nodes.push(span("", e.text));
     appendLine($("heard"), nodes, 100);
@@ -502,11 +539,86 @@
     $("c-calls").textContent = s.calls + (s.errors ? ` (${s.errors} failed)` : "");
     $("c-lat").textContent = s.latency ? `${s.first_latency.toFixed(1)} / ${s.latency.toFixed(1)}` : "-";
     $("c-tok").textContent = `${(s.tokens_in / 1000).toFixed(1)}k / ${(s.tokens_out / 1000).toFixed(1)}k`;
-    const notes = $("notes"); notes.replaceChildren();
-    if (!s.notes.length) notes.appendChild(Object.assign(document.createElement("li"), { className: "empty", textContent: "Nothing yet." }));
-    for (const n of s.notes) notes.appendChild(Object.assign(document.createElement("li"), { textContent: n }));
     // Only load the screenshot again when there's a new one (status comes every few seconds).
     if (s.has_shot && s.shot_t !== shotT) { shotT = s.shot_t; $("shot").style.display = "block"; $("shot").src = "/api/last-shot.jpg?" + shotT; }
+  }
+
+  // ---- Chat's memory ----
+  function onMemory(ev) {
+    const list = $("mem-list");
+    if (list.contains(document.activeElement)) { pendingMemory = ev; return; }  // don't redraw under your typing
+    pendingMemory = null;
+    $("mem-count").textContent = `${ev.items.length}/${ev.limit}`;
+    list.replaceChildren();
+    if (!ev.items.length) list.appendChild(span("empty", "Nothing yet. Chat adds a memory every 3 minutes when something happens."));
+    for (const m of ev.items) {
+      const txt = span("txt", m.text);
+      txt.contentEditable = "plaintext-only"; txt.spellcheck = false; txt.title = "Click to edit, Enter to save";
+      txt.onkeydown = (e) => {
+        if (e.key === "Enter") { e.preventDefault(); txt.blur(); }
+        else if (e.key === "Escape") { txt.textContent = m.text; txt.blur(); }
+      };
+      txt.onblur = () => {
+        const v = txt.textContent.trim();
+        if (v && v !== m.text) send({ type: "memory_edit", id: m.id, text: v }); else txt.textContent = m.text;
+        if (pendingMemory) setTimeout(() => pendingMemory && onMemory(pendingMemory));
+      };
+      const x = document.createElement("button"); x.className = "x"; x.textContent = "✕"; x.title = "Forget this";
+      x.onclick = () => send({ type: "memory_delete", id: m.id });
+      const row = document.createElement("div"); row.className = "mem";
+      row.append(span("t", m.clock), span("mtag " + m.source, m.source), txt, x);
+      list.appendChild(row);
+    }
+  }
+  let pendingMemory = null;
+  $("mem-add").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.value.trim()) { send({ type: "memory_add", text: e.target.value.trim() }); e.target.value = ""; }
+  });
+
+  // ---- Mods: the team, their poll and reminders (counted down here between updates) ----
+  let reminders = [], remAt = 0;
+  const mmss = (s) => s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`
+                                : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  function onMods(ev) {
+    const team = $("mod-team"); team.replaceChildren();
+    if (!ev.team.length) team.appendChild(span("empty", "No mods. Add some in Settings > Mods."));
+    for (const m of ev.team) {
+      const c = span("mod-chip", m.name, m.color); c.title = "Job: " + m.job;
+      const job = document.createElement("small"); job.textContent = m.job; c.appendChild(job);
+      team.appendChild(c);
+    }
+    reminders = ev.reminders || []; remAt = Date.now();
+    drawReminders();
+    onPoll(ev.poll ? { type: "poll", ...ev.poll } : { type: "poll", hidden: true });
+  }
+  function drawReminders() {
+    const box = $("mod-rems"); box.replaceChildren();
+    $("mod-rems-wrap").hidden = !reminders.length;
+    const gone = Math.floor((Date.now() - remAt) / 1000);
+    for (const r of reminders) {
+      const x = document.createElement("button"); x.className = "x"; x.textContent = "✕"; x.title = "Cancel";
+      x.onclick = () => send({ type: "reminder_cancel", id: r.id });
+      const row = document.createElement("div"); row.className = "rem";
+      row.append(span("", r.text), span("t", "· " + r.by), span("due", "in " + mmss(Math.max(0, r.left - gone))), x);
+      box.appendChild(row);
+    }
+  }
+  setInterval(() => { if (reminders.length) drawReminders(); }, 1000);
+  function onPoll(ev) {
+    $("mod-poll").hidden = !!ev.hidden || !ev.options;
+    if (ev.hidden || !ev.options) return;
+    const total = ev.votes.reduce((a, b) => a + b, 0);
+    $("mod-poll-title").textContent = (ev.question || "Poll") + " · " +
+      (ev.ended ? (ev.winner ? ev.winner + " wins" : "tie") : mmss(ev.left) + " left") + ` · ${total} votes`;
+    const bars = $("mod-poll-bars"); bars.replaceChildren();
+    ev.options.forEach((o, i) => {
+      const row = document.createElement("div"); row.className = "pbar";
+      const bar = document.createElement("div"); bar.className = "bar";
+      const fill = document.createElement("div"); fill.style.width = (total ? 100 * ev.votes[i] / total : 0) + "%";
+      bar.appendChild(fill);
+      row.append(span("", `${i + 1}. ${o}`), span("t", String(ev.votes[i])), bar);
+      bars.appendChild(row);
+    });
   }
 
   function logLine(ev) {
@@ -540,6 +652,12 @@
         logLine(ev);
       } else if (ev.type === "transcript") {
         heardLine(ev);
+      } else if (ev.type === "memory") {
+        onMemory(ev);
+      } else if (ev.type === "mods") {
+        onMods(ev);
+      } else if (ev.type === "poll") {
+        onPoll(ev);
       } else if (ev.type === "mic") {
         $("s-voice").textContent = ev.status;
         setDot("d-voice", /^listening/.test(ev.status) ? (ev.speaking ? "ok" : "ok") : /loading|starting/.test(ev.status) ? "warn" : "bad");
