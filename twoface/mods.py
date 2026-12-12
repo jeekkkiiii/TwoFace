@@ -41,6 +41,8 @@ def clean_mod(raw, index: int = 0) -> dict:
     name = name.strip() if isinstance(name, str) else ""
     if not NAME.match(name):
         raise ValueError("Each mod needs a one word name of 2 to 20 letters, digits or _.")
+    if name.lower() in RESERVED:
+        raise ValueError(f"\"{name}\" can't be a mod's name: TwoFace already listens for that word.")
     out = {"name": name}
     color = raw.get("color") or COLORS[index % len(COLORS)]
     if not isinstance(color, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
@@ -153,7 +155,14 @@ SWITCHES = {  # words that name a setting you can turn on and off
     "screen.skip_unchanged": r"skip unchanged",
 }
 ON = re.compile(r"\b(on|enable|enabled|start)\b", re.I)
-OFF = re.compile(r"\b(off|disable|disabled|stop|no more)\b", re.I)
+OFF = re.compile(r"\b(off|disable|disabled|stop|no|not|don'?t|no more)\b", re.I)
+# Without "mods," (a comma, "hey mods", "mods can you") a line is only a command when it starts like one:
+# "mods emote only on" is, "mods are glazing so hard lol" isn't.
+COMMAND_START = re.compile(
+    r"^(turn|switch|set|make|enable|disable|start|stop|end|close|finish|pause|resume|unpause|clear|chat now|poll|"
+    r"remind|cancel|delete|forget|no|don'?t|go)\b|^(emote[- ]?only|glaz\w*|\w+ mood)( (on|off))?$", re.I)
+RESERVED = {"chat", "chatters", "mods", "mod", "moderator", "moderators", "note", "memory", "everyone",
+            "everybody", "streamer", "hey", "yo", "ok", "okay"}
 SPEEDS = {"quiet": r"quiet|calm|slow(?:er)?|chill out", "busy": r"busy|busier|fast(?:er)?|hype it up",
           "normal": r"normal speed|regular speed"}
 DURATION = re.compile(r"\b(?:for|in)\s+(\d+|a|an|one|two|three|five|ten)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b",

@@ -257,7 +257,7 @@
   let retry = 500;
   function connect() {
     const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=overlay");
-    ws.onopen = () => { retry = 500; chat.replaceChildren(); };
+    ws.onopen = () => { retry = 500; chat.replaceChildren(); pollBox.className = ""; };
     ws.onmessage = (e) => {
       const ev = JSON.parse(e.data);
       if (ev.type === "chat") add(ev);

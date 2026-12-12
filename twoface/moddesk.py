@@ -13,7 +13,7 @@ import time
 from . import settings
 from .brain import _clock, allowed
 from .moods import parse_moods
-from .mods import DETAILED_CHARS, JOB_LABELS, Address, Poll, Reminders, fallback, team_of
+from .mods import COMMAND_START, DETAILED_CHARS, JOB_LABELS, Address, Poll, Reminders, fallback, team_of
 
 log = logging.getLogger("twoface.mods")
 
@@ -126,6 +126,10 @@ class ModDesk:
             except Exception:
                 log.exception("A mod command failed")
                 used = True
+                team = team_of(self.d.cfg)
+                if team:
+                    await self.say(self._who(team, addr.mod, "", [{"do": "answer"}])["name"],
+                                   "something went wrong there, try again")
             await done(used)
         task = asyncio.get_running_loop().create_task(run())
         self._tasks.add(task)
@@ -147,13 +151,15 @@ class ModDesk:
             raw = await ask(build_system(self.d.cfg, team), self._content(addr, text, local))
             answer = parse_answer(raw) if raw else None
         if answer is not None:
-            if answer.get("for_us") is False:
+            if answer.get("for_us") in (False, "false", "no"):
                 return False
-            actions = [a for a in answer.get("actions") or [] if isinstance(a, dict)] or [{"do": "answer"}]
+            raw_actions = answer.get("actions")
+            actions = [a for a in raw_actions if isinstance(a, dict)] if isinstance(raw_actions, list) else []
+            actions = actions or [{"do": "answer"}]
             reply = str(answer.get("reply") or "").strip()
             suggested = str(answer.get("mod") or "")
         else:
-            actions = fallback(addr.rest)
+            actions = fallback(addr.rest) if addr.strict or COMMAND_START.match(addr.rest) else None
             if actions is None:
                 if not addr.strict:
                     return False
@@ -231,8 +237,7 @@ class ModDesk:
                 if self.poll is None:
                     errors.append("there's no poll running")
                 else:
-                    self.poll.ends = now
-                    await self.tick(now)
+                    self.poll.ends = now  # the result goes up on the next tick, after this mod's reply
             elif do == "remind":
                 got = self.reminders.add(_num(a.get("seconds"), 0), str(a.get("text") or ""), mod["name"], now)
                 if isinstance(got, str):
@@ -320,8 +325,11 @@ class ModDesk:
 
     def hear(self, user: str, text: str) -> None:
         """Every chat message: a vote, if it names a poll option."""
-        if self.poll is not None and time.time() < self.poll.ends:
+        if self.poll is not None and time.time() < self.poll.ends and user not in self._mod_names():
             self.poll.hear(user, text)
+
+    def _mod_names(self) -> set[str]:
+        return {m["name"] for m in team_of(self.d.cfg)}
 
     def poll_text(self) -> str:
         return self.poll.describe() if self.poll is not None and time.time() < self.poll.ends else ""
@@ -339,6 +347,8 @@ class ModDesk:
                 await self.d.hub.broadcast({"type": "poll", **p.public(now), "ended": True, "winner": winner})
                 self._poll_hide_at = now + POLL_HIDE_AFTER
                 counts = "–".join(str(c) for c in sorted(p.tally(), reverse=True))
+                await self.d.hub.to_panels({"type": "log", "t": now, "level": "info", "text":
+                                            f"Poll closed: {winner + ' wins' if winner else 'a tie'} ({counts})."})
                 await self.say(self._owner(p.by), f"poll's closed: {winner} wins {counts}" if winner
                                else f"poll's closed: it's a tie {counts}")
                 await self.push()
@@ -348,7 +358,8 @@ class ModDesk:
         due = self.reminders.due(now)
         for r in due:
             who = self.d.cfg.streamer.name.strip() or "streamer"
-            log.info("Reminder: %s", r["text"])
+            # In the panel too: a mod may be gone, and you may not be looking at chat.
+            await self.d.hub.to_panels({"type": "log", "t": now, "level": "warning", "text": f"Reminder: {r['text']}"})
             await self.say(self._owner(r["by"]), f"@{who} {r['text']} ⏰")
         if due:
             await self.push()
