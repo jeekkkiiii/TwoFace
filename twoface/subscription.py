@@ -23,7 +23,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .brain import Batch, Context, LineFeed, Usage, build_system_prompt, user_content
+from .brain import Batch, Context, LineFeed, Usage, build_system_prompt, looks_declined, user_content
 from .viewers import Viewer
 
 log = logging.getLogger("twoface.subscription")
@@ -387,6 +387,11 @@ class SubscriptionBrain:
         batch = feed.batch(str(result.get("result") or ""))
         if batch is None:
             self.usage.errors += 1
+            text = feed.text or str(result.get("result") or "")
+            if looks_declined(text):
+                self.status = "Claude skipped one batch (declined). A bigger model declines less often."
+                log.info("Claude declined one batch: %r", text[:300])
+                return None
             self.status = "Couldn't read Claude's reply; skipping one batch."
             log.warning("Couldn't read Claude's reply (no 'name: message' lines): %r",
                         (feed.text or str(result.get("result") or ""))[:500])

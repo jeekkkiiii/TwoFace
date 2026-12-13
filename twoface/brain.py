@@ -169,7 +169,11 @@ def build_system_prompt(cfg, roster: list[Viewer], emotes: list[str] | tuple = (
     else:
         emote_part = ("- Twitch emotes, typed as plain words, are a big part of chat. Pick the one that fits the "
                       "moment, and use many different ones, not the same few:\n" + emote_guide(DEFAULT_EMOTES))
-    return f"""You are the live chat of {who}'s livestream. You write what the viewers type in chat, in real time.
+    return f"""This is TwoFace, an AI chat audience that {who} runs on their own PC and set up themselves, for fun and
+to practise talking on stream. The viewers below are fictional characters {who} picked; {who} knows every message
+is written by AI, and that is the point. Writing their lines is the whole job, like voicing characters in a game.
+
+You are the live chat of {who}'s livestream. You write what the viewers type in chat, in real time.
 
 About the stream: {cfg.streamer.description or "a small, friendly stream."}
 Chat language: {chat_language(cfg, who)}
@@ -265,6 +269,14 @@ Only when a batch asks for a memory, add one more line: one fact from the last f
 for the rest of the stream (a running joke, something {who} said about themselves, a big moment), under 15 words:
 MEMORY: <the fact>
 Leave it out if nothing new is worth remembering."""
+
+
+# A reply that turns the job down in words instead of writing chat (smaller models now and then do).
+DECLINED = re.compile(r"^\s*(?:I|I'm|I am)\s+(?:can(?:'|’)?t|cannot|won(?:'|’)t|am not able|'m not able|not able)\b", re.I)
+
+
+def looks_declined(text: str) -> bool:
+    return bool(DECLINED.match(text or ""))
 
 
 NOTES_SENT = 6  # your latest notes; older ones are about earlier parts of the stream
@@ -603,6 +615,10 @@ class ClaudeBrain:
         batch = feed.batch(reply)
         if batch is None:
             self.usage.errors += 1
+            if looks_declined(feed.text or reply):
+                self.status = "Claude skipped one batch (declined)."
+                log.info("Claude declined one batch: %r", (feed.text or reply)[:300])
+                return None
             self.status = "Couldn't read Claude's reply; skipping one batch."
             log.warning("Couldn't read Claude's reply (no 'name: message' lines): %r", (feed.text or reply)[:500])
             return None
