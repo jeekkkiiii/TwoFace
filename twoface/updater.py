@@ -94,6 +94,7 @@ def update(cfg, force: bool = False) -> bool:
         return False
     if (ROOT / ".git").exists():
         log.info("Not updating by itself: this TwoFace folder was set up with git. Update it with `git pull`.")
+        _sync_requirements()  # after a `git pull`: the packages it needs, which only start.bat would install
         return False
     _swap_pending_batch()
     auto = bool(cfg.updates.auto)
@@ -190,15 +191,25 @@ def _same(path: Path, content: bytes) -> bool:
         return False
 
 
-def _install_requirements(reqs: bytes) -> None:
+def _sync_requirements() -> None:
+    """A git copy started from the desktop icon skips start.bat, so after a `git pull` the packages the new
+    requirements.txt needs are installed here. Never raises: TwoFace starts either way."""
+    try:
+        _install_requirements((ROOT / "requirements.txt").read_bytes(), quiet=True)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Couldn't install the packages TwoFace needs (%s). Run start.bat once to install them.", e)
+
+
+def _install_requirements(reqs: bytes, quiet: bool = False) -> None:
     """Installs what the new version needs, like start.bat does: only when requirements.txt changed."""
     marker = Path(sys.prefix) / "requirements.txt"  # start.bat / start.sh keep a copy inside .venv
     if not marker.exists():
-        log.info("Can't install packages here (TwoFace wasn't set up by start.bat or start.sh); skipping that.")
+        if not quiet:
+            log.info("Can't install packages here (TwoFace wasn't set up by start.bat or start.sh); skipping that.")
         return
     if marker.read_bytes() == reqs:
         return
-    log.info("The update needs new packages: installing them. This can take a few minutes...")
+    log.info("TwoFace needs new packages: installing them. This can take a few minutes...")
     _notice("TwoFace is updating and installing new parts. This can take a few minutes.\n\n"
             "TwoFace opens by itself when it's done.")
     exe = Path(sys.executable)
