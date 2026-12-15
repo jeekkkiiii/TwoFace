@@ -14,17 +14,21 @@ using TwoFace.MacroDeck.Widget;
 namespace TwoFace.MacroDeck;
 
 /// <summary>
-/// TwoFace on the deck: the chat widget, the control action, and optional settings for where TwoFace runs.
+/// TwoFace on the deck: the chat and controls widgets, the control action, and optional settings for where TwoFace runs.
 /// </summary>
 public sealed class PluginIntegration : IPluginIntegration, IWidgetTypeProvider, IUiProvider, IConfigFlowProvider, IAsyncDisposable
 {
 	public const string ChatWidgetTypeId = "chat";
+
+	public const string ControlsWidgetTypeId = "controls";
 
 	private readonly ILogger _logger;
 
 	private readonly TwoFaceConnection _connection;
 
 	private string? _chatWidgetType;
+
+	private string? _controlsWidgetType;
 
 	public PluginIntegration(ILogger logger)
 	{
@@ -55,16 +59,20 @@ public sealed class PluginIntegration : IPluginIntegration, IWidgetTypeProvider,
 
 	public async Task InitializeAsync(IWidgetTypeProviderContext context, CancellationToken cancellationToken = default)
 	{
-		var registration = await context.RegisterWidgetTypeAsync(ChatWidgetType(), cancellationToken).ConfigureAwait(false);
-		_chatWidgetType = registration.WidgetTypeId;
+		var chat = await context.RegisterWidgetTypeAsync(ChatWidgetType(), cancellationToken).ConfigureAwait(false);
+		_chatWidgetType = chat.WidgetTypeId;
+		var controls = await context.RegisterWidgetTypeAsync(ControlsWidgetType(), cancellationToken).ConfigureAwait(false);
+		_controlsWidgetType = controls.WidgetTypeId;
 	}
 
-	public IReadOnlyList<WidgetTypeDescriptor> GetWidgetTypes() => [ChatWidgetType()];
+	public IReadOnlyList<WidgetTypeDescriptor> GetWidgetTypes() => [ChatWidgetType(), ControlsWidgetType()];
 
 	public Task<IUiSession?> CreateSessionAsync(UiSessionRequest request, CancellationToken cancellationToken)
 	{
 		var surface = request.Surface;
-		if (_chatWidgetType is null || !UiWidgetSurface.IsFor(surface, _chatWidgetType))
+		var isChat = _chatWidgetType is not null && UiWidgetSurface.IsFor(surface, _chatWidgetType);
+		var isControls = _controlsWidgetType is not null && UiWidgetSurface.IsFor(surface, _controlsWidgetType);
+		if (!isChat && !isControls)
 		{
 			return Task.FromResult<IUiSession?>(null);
 		}
@@ -73,7 +81,10 @@ public sealed class PluginIntegration : IPluginIntegration, IWidgetTypeProvider,
 		var state = UiWidgetSurface.IsSampleRequested(surface)
 			? new UiState<TwoFaceChatState>(ChatWidgetSamples.Chatting)
 			: _connection.State;
-		var root = ChatWidgetView.Build(state, _connection, UiWidgetSafeArea.RadiusOf(surface));
+		var radius = UiWidgetSafeArea.RadiusOf(surface);
+		var root = isChat
+			? ChatWidgetView.Build(state, radius)
+			: ControlsWidgetView.Build(state, _connection, radius);
 		return Task.FromResult<IUiSession?>(new ViewSession(new UiView(surface, root)));
 	}
 
@@ -83,6 +94,9 @@ public sealed class PluginIntegration : IPluginIntegration, IWidgetTypeProvider,
 
 	private static WidgetTypeDescriptor ChatWidgetType()
 		=> new(ChatWidgetTypeId, Strings.Widget.Name(), Strings.Widget.Description());
+
+	private static WidgetTypeDescriptor ControlsWidgetType()
+		=> new(ControlsWidgetTypeId, Strings.ControlsWidget.Name(), Strings.ControlsWidget.Description());
 
 	private async Task<TwoFaceSettings> ReadSettingsAsync(IIntegrationConfig config)
 	{

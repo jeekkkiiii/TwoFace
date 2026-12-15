@@ -23,15 +23,14 @@ public static class ChatWidgetSamples
 			new ChatLine("m6", "DoomerDave", "#b22222", "we're never beating this boss")
 		]);
 
-	public static UiElement Sample() => ChatWidgetView.Build(new UiState<TwoFaceChatState>(Chatting), NoControls.Instance);
+	public static UiElement Sample() => ChatWidgetView.Build(new UiState<TwoFaceChatState>(Chatting));
 
 	[UiPreview("Chatting", Profile = UiPreviewProfiles.Widget)]
 	public static UiElement PreviewChatting() => Sample();
 
 	[UiPreview("Paused", Profile = UiPreviewProfiles.Widget)]
 	public static UiElement PreviewPaused() => ChatWidgetView.Build(
-		new UiState<TwoFaceChatState>(Chatting with { Status = Chatting.Status with { Paused = true, Glaze = false } }),
-		NoControls.Instance);
+		new UiState<TwoFaceChatState>(Chatting with { Status = Chatting.Status with { Paused = true, Glaze = false } }));
 
 	[UiPreview("Long message", Profile = UiPreviewProfiles.Widget)]
 	public static UiElement PreviewLongMessage() => ChatWidgetView.Build(
@@ -43,20 +42,32 @@ public static class ChatWidgetSamples
 				new ChatLine("m7", "AnAbsurdlyLongViewerNameThatKeepsGoing", null,
 					"this is a really long message that goes on and on to see how the widget wraps it across several lines without breaking the layout")
 			]
-		}),
-		NoControls.Instance);
+		}));
 
 	[UiPreview("Waiting for chat", Profile = UiPreviewProfiles.Widget)]
 	public static UiElement PreviewEmpty() => ChatWidgetView.Build(
-		new UiState<TwoFaceChatState>(TwoFaceChatState.Connected with { Status = Chatting.Status }), NoControls.Instance);
+		new UiState<TwoFaceChatState>(TwoFaceChatState.Connected with { Status = Chatting.Status }));
 
 	[UiPreview("TwoFace not running", Profile = UiPreviewProfiles.Widget)]
 	public static UiElement PreviewOffline() => ChatWidgetView.Build(
-		new UiState<TwoFaceChatState>(TwoFaceChatState.Offline), NoControls.Instance);
+		new UiState<TwoFaceChatState>(TwoFaceChatState.Offline));
 
 	[UiPreview("Connecting", Profile = UiPreviewProfiles.Widget)]
 	public static UiElement PreviewConnecting() => ChatWidgetView.Build(
-		new UiState<TwoFaceChatState>(TwoFaceChatState.Connecting), NoControls.Instance);
+		new UiState<TwoFaceChatState>(TwoFaceChatState.Connecting));
+
+	[UiPreview("Controls", Profile = UiPreviewProfiles.Widget)]
+	public static UiElement PreviewControls() => ControlsWidgetView.Build(
+		new UiState<TwoFaceChatState>(Chatting), NoControls.Instance);
+
+	[UiPreview("Controls while paused", Profile = UiPreviewProfiles.Widget)]
+	public static UiElement PreviewControlsPaused() => ControlsWidgetView.Build(
+		new UiState<TwoFaceChatState>(Chatting with { Status = Chatting.Status with { Paused = true, EmoteOnly = true } }),
+		NoControls.Instance);
+
+	[UiPreview("Controls, TwoFace not running", Profile = UiPreviewProfiles.Widget)]
+	public static UiElement PreviewControlsOffline() => ControlsWidgetView.Build(
+		new UiState<TwoFaceChatState>(TwoFaceChatState.Offline), NoControls.Instance);
 
 	private sealed class NoControls : ITwoFaceControls
 	{

@@ -20,7 +20,13 @@
     <value>TwoFace chat</value>
   </data>
   <data name="Widget.Description" xml:space="preserve">
-    <value>Your TwoFace AI chat, live, with Pause, Chat now, Emote only, Glazing and Clear on 2x2 and larger tiles.</value>
+    <value>Your TwoFace AI chat, live. From 2x2 up it also shows TwoFace's status.</value>
+  </data>
+  <data name="ControlsWidget.Name" xml:space="preserve">
+    <value>TwoFace controls</value>
+  </data>
+  <data name="ControlsWidget.Description" xml:space="preserve">
+    <value>The OBS dock's quick buttons: Pause, Chat now, Emote only, Glazing and Clear. From 2x2 up it also shows TwoFace's status.</value>
   </data>
   <data name="Widget.Title" xml:space="preserve">
     <value>TwoFace</value>

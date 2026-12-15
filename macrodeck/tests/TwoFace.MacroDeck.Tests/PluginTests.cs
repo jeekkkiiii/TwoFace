@@ -35,7 +35,7 @@ public sealed class PluginTests
 	}
 
 	[Test]
-	public async Task The_chat_widget_type_is_offered()
+	public async Task The_chat_and_controls_widget_types_are_offered()
 	{
 		await using var harness = CreateHarness();
 		await harness.InitializeIntegrationsAsync();
@@ -44,6 +44,7 @@ public sealed class PluginTests
 
 		Assert.That(outcome.Succeeded, Is.True);
 		Assert.That(outcome.Data?.GetRawText(), Does.Contain("\"" + PluginIntegration.ChatWidgetTypeId + "\""));
+		Assert.That(outcome.Data?.GetRawText(), Does.Contain("\"" + PluginIntegration.ControlsWidgetTypeId + "\""));
 	}
 
 	[Test]

@@ -8,14 +8,11 @@ using TwoFace.MacroDeck.Chat;
 namespace TwoFace.MacroDeck.Widget;
 
 /// <summary>
-/// The TwoFace chat widget: the live chat, and on a tile of at least 2x2 a status line and the OBS dock's
-/// quick buttons. Proportional sizes, so one tree reads right at every tile size.
+/// The TwoFace chat widget: the live chat, and on a tile of at least 2x2 a title and TwoFace's status line.
+/// Proportional sizes, so one tree reads right at every tile size.
 /// </summary>
 public static class ChatWidgetView
 {
-	// TwoFace's own accent, so an active toggle looks like it does in the OBS dock.
-	public const string ActiveColor = "#7c3aed";
-
 	private static readonly UiLength _textSize = UiLength.Capped(0.1, 12);
 
 	private static readonly UiLength _smallTextSize = UiLength.Capped(0.08, 10);
@@ -26,18 +23,12 @@ public static class ChatWidgetView
 
 	private static readonly UiLength _groupGap = UiLength.Capped(0.03, 4);
 
-	// The header and the button row need a definite height, or the chat between them cannot fill the rest.
-	private static readonly UiLength _headerHeight = UiLength.Capped(0.2, 22);
+	// The header needs a definite height, or the chat below it cannot fill the rest.
+	internal static readonly UiLength HeaderHeight = UiLength.Capped(0.2, 22);
 
-	private static readonly UiLength _controlsHeight = UiLength.Capped(0.2, 50);
-
-	public static UiElement Build(
-		UiState<TwoFaceChatState> state,
-		ITwoFaceControls controls,
-		int cornerRadius = UiWidgetSafeArea.DefaultCornerRadius)
+	public static UiElement Build(UiState<TwoFaceChatState> state, int cornerRadius = UiWidgetSafeArea.DefaultCornerRadius)
 	{
 		ArgumentNullException.ThrowIfNull(state);
-		ArgumentNullException.ThrowIfNull(controls);
 
 		var safeArea = UiWidgetSafeArea.For(cornerRadius);
 		return new UiResponsive
@@ -60,19 +51,19 @@ public static class ChatWidgetView
 						Key = "full",
 						Padding = safeArea,
 						Gap = _groupGap,
-						Children = [Header(state), Body("full", state), Controls(state, controls)]
+						Children = [Header(state), Body("full", state)]
 					}
 				}
 			]
 		};
 	}
 
-	private static UiStack Header(UiState<TwoFaceChatState> state)
+	internal static UiStack Header(UiState<TwoFaceChatState> state)
 	{
 		return new UiStack
 		{
 			Key = "header",
-			MainSize = _headerHeight,
+			MainSize = HeaderHeight,
 			Direction = UiComponentDirections.Horizontal,
 			Align = UiComponentAlignments.Center,
 			Gap = _groupGap,
@@ -101,7 +92,7 @@ public static class ChatWidgetView
 		};
 	}
 
-	private static UiText StatusText(TwoFaceChatState state)
+	internal static UiText StatusText(TwoFaceChatState state)
 	{
 		return state.Link switch
 		{
@@ -218,67 +209,6 @@ public static class ChatWidgetView
 			Align = UiComponentAlignments.Center,
 			Wrap = true,
 			MaxLines = 3
-		};
-	}
-
-	private static UiStack Controls(UiState<TwoFaceChatState> state, ITwoFaceControls controls)
-	{
-		return new UiStack
-		{
-			Key = "controls",
-			Direction = UiComponentDirections.Horizontal,
-			Gap = _lineGap,
-			MainSize = _controlsHeight,
-			Children =
-			[
-				Control("pause", TwoFaceCommand.TogglePause, state, controls,
-					() => state.Value.Status.Paused ? Strings.Widget.Buttons.Resume() : Strings.Widget.Buttons.Pause(),
-					s => s.Paused),
-				Control("chatNow", TwoFaceCommand.ChatNow, state, controls, () => Strings.Widget.Buttons.ChatNow(), _ => false),
-				Control("emoteOnly", TwoFaceCommand.ToggleEmoteOnly, state, controls, () => Strings.Widget.Buttons.EmoteOnly(), s => s.EmoteOnly),
-				Control("glazing", TwoFaceCommand.ToggleGlazing, state, controls, () => Strings.Widget.Buttons.Glazing(), s => s.Glaze),
-				Control("clear", TwoFaceCommand.Clear, state, controls, () => Strings.Widget.Buttons.Clear(), _ => false)
-			]
-		};
-	}
-
-	private static UiModifier Control(
-		string key,
-		TwoFaceCommand command,
-		UiState<TwoFaceChatState> state,
-		ITwoFaceControls controls,
-		Func<LocalizedString> label,
-		Func<TwoFaceStatus, bool> isOn)
-	{
-		return new UiModifier
-		{
-			Key = key + "Gate",
-			Disabled = UiValue.From(() => state.Value.Link != TwoFaceLink.Connected),
-			Child = new UiButton
-			{
-				Key = key,
-				Fill = true,
-				Justify = UiComponentJustify.Center,
-				Background = UiValue.Optional(() => state.Value.Link == TwoFaceLink.Connected && isOn(state.Value.Status)
-					? UiValue.Of(ActiveColor)
-					: UiValue.None<string>()),
-				Events = [UiEventHandler.OnAsync(UiComponentEvents.Press, cancellationToken => controls.SendAsync(command, cancellationToken))],
-				Children =
-				[
-					new UiTextRun
-					{
-						Key = "label",
-						Text = UiText.FromLocalized(label),
-						// The face is the accent colour in both themes, where the primary role would turn dark.
-						Color = "#ffffff",
-						Size = _smallTextSize,
-						Weight = UiComponentTextWeights.Medium,
-						Align = UiComponentAlignments.Center,
-						MaxLines = 2,
-						Wrap = true
-					}
-				]
-			}
 		};
 	}
 }

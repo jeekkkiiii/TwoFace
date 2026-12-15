@@ -4,7 +4,7 @@ This file must be kept up to date. When a rule here stops matching reality, or a
 work in this repository, update this file as part of that change rather than leaving it to drift.
 
 This folder is the **TwoFace Macro Deck 3 plugin**, an out-of-process plugin inside the TwoFace
-repository. It offers one widget type (the TwoFace chat with the OBS dock's quick buttons), one action
+repository. It offers two widget types (`chat`, the live chat, and `controls`, the OBS dock's quick buttons), one action
 (`control`) and optional settings (address, port, access token). It talks to TwoFace over the OBS dock's
 socket, `/ws?role=dock`, so a change to that socket's events or commands in `twoface/server.py` or
 `twoface/static/dock.html` has to be mirrored in `Chat/`.

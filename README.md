@@ -93,7 +93,7 @@ Drag it where you want it. Done!
 
 **Optional: polls inside OBS.** A second dock just for your mods' polls: type a question and 2 to 4 options, pick how long, and click **Start poll**. Watch the votes come in, end it early, or hide the result. Add it the same way, named `Polls`, URL `http://localhost:8765/polls`. Add `?controls=0` to only watch the poll.
 
-**Optional: chat on Macro Deck.** If you use [Macro Deck 3](https://macro-deck.app), the TwoFace plugin in [`macrodeck/`](macrodeck/README.md) adds a **TwoFace chat** widget: the live chat, and on a widget of 2x2 or bigger the same quick buttons as the OBS dock (pause, chat now, emote only, glazing, clear). It also adds a **TwoFace control** action for ordinary deck buttons. In Macro Deck, open **Integrations → Install from file…** and pick the `.macroDeckPlugin` file, then add the widget from an empty cell. It finds TwoFace on this PC by itself; see [its README](macrodeck/README.md) for TwoFace on another PC and for building the file.
+**Optional: chat on Macro Deck.** If you use [Macro Deck 3](https://macro-deck.app), the TwoFace plugin in [`macrodeck/`](macrodeck/README.md) adds two widgets: **TwoFace chat** with the live chat, and **TwoFace controls** with the same quick buttons as the OBS dock (pause, chat now, emote only, glazing, clear). It also adds a **TwoFace control** action for ordinary deck buttons. In Macro Deck, open **Integrations → Install from file…** and pick the `.macroDeckPlugin` file, then add each widget from an empty cell. It finds TwoFace on this PC by itself; see [its README](macrodeck/README.md) for TwoFace on another PC and for building the file.
 
 ### 6. The control panel
 
@@ -462,7 +462,7 @@ twoface/
   bench.py       compares speech-to-text models on your voice and PC (bench.bat)
   server.py      the local web server for the overlay and the control panel
   static/        overlay.html, panel.html, dock.html (the chat dock inside OBS) and polls.html (the Polls dock)
-macrodeck/        the Macro Deck 3 plugin: the TwoFace chat widget and control action (C#)
+macrodeck/        the Macro Deck 3 plugin: the TwoFace chat and controls widgets, and the control action (C#)
 ```
 
 Command-line options: `--demo`, `--list-mics`, `--port N`, `--config path`, `--update`, `--no-update`, `--verbose`.
