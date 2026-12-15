@@ -87,7 +87,53 @@ public sealed class ChatStateTests
 		var state = Apply(TwoFaceChatState.Connected,
 			"""{"type":"status","paused":true,"emote_only":true,"glaze":false,"stopped":false,"brain":"Chat is live","speed":1}""");
 
-		Assert.That(state.Status, Is.EqualTo(new TwoFaceStatus(true, true, false, false, "Chat is live")));
+		Assert.Multiple(() =>
+		{
+			Assert.That(state.Status.Paused, Is.True);
+			Assert.That(state.Status.EmoteOnly, Is.True);
+			Assert.That(state.Status.Glaze, Is.False);
+			Assert.That(state.Status.Brain, Is.EqualTo("Chat is live"));
+			// Not a word TwoFace uses, so it reads as normal.
+			Assert.That(state.Status.Speed, Is.EqualTo("normal"));
+			Assert.That(state.Status.Moods, Is.Empty);
+		});
+	}
+
+	private static readonly string[] _trollRoast = ["troll", "roast"];
+
+	private static readonly string[] _cheerful = ["cheerful"];
+
+	[Test]
+	public void The_panel_settings_are_read_from_the_status_event()
+	{
+		var state = Apply(TwoFaceChatState.Connected,
+			"""{"type":"status","speed":"busy","moods":["troll","roast",3],"discord_listen":true,"discord":"Discord: off","category":"Minecraft"}""");
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(state.Status.Speed, Is.EqualTo("busy"));
+			Assert.That(state.Status.Moods, Is.EqualTo(_trollRoast));
+			Assert.That(state.Status.DiscordListen, Is.True);
+			Assert.That(state.Status.Discord, Is.EqualTo("Discord: off"));
+			Assert.That(state.Status.Category, Is.EqualTo("Minecraft"));
+		});
+	}
+
+	[Test]
+	public void The_games_and_moods_are_read_from_the_options_event()
+	{
+		var state = Apply(TwoFaceChatState.Connected,
+			"""{"type":"options","categories":[{"name":"Just Chatting","group":"Not a game"},{"name":"Minecraft"},{"group":"x"}],"moods":["cheerful"]}""");
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(state.Options.Categories, Is.EqualTo(new[]
+			{
+				new TwoFaceCategory("Just Chatting", "Not a game"),
+				new TwoFaceCategory("Minecraft", "")
+			}));
+			Assert.That(state.Options.Moods, Is.EqualTo(_cheerful));
+		});
 	}
 
 	[TestCase("""{"type":"poll","question":"left or right"}""")]
@@ -123,6 +169,36 @@ public sealed class CommandTests
 			Assert.That(Message(TwoFaceCommand.ToggleEmoteOnly, on), Is.EqualTo("""{"type":"emote_only","value":false}"""));
 			Assert.That(Message(TwoFaceCommand.ToggleGlazing, off), Is.EqualTo("""{"type":"glaze","value":true}"""));
 			Assert.That(Message(TwoFaceCommand.Clear, on), Is.EqualTo("""{"type":"clear"}"""));
+			Assert.That(Message(TwoFaceCommand.ToggleDiscord, off), Is.EqualTo("""{"type":"discord_listen","value":true}"""));
+			Assert.That(Message(TwoFaceCommand.ToggleDiscord, on with { DiscordListen = true }),
+				Is.EqualTo("""{"type":"discord_listen","value":false}"""));
+		});
+	}
+
+	[Test]
+	public void The_panel_commands_are_the_ones_the_control_panel_sends()
+	{
+		Assert.Multiple(() =>
+		{
+			Assert.That(JsonSerializer.Serialize(TwoFaceCommands.Speed("quiet")), Is.EqualTo("""{"type":"speed","value":"quiet"}"""));
+			Assert.That(JsonSerializer.Serialize(TwoFaceCommands.Category("Minecraft")),
+				Is.EqualTo("""{"type":"category","value":"Minecraft"}"""));
+		});
+	}
+
+	[Test]
+	public void Mood_chips_mix_like_the_control_panel()
+	{
+		var troll = TwoFaceStatus.Unknown with { Moods = ["troll"] };
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(JsonSerializer.Serialize(TwoFaceCommands.ToggleMood("hype", troll)),
+				Is.EqualTo("""{"type":"mood","value":["troll","hype"]}"""));
+			Assert.That(JsonSerializer.Serialize(TwoFaceCommands.ToggleMood("troll", troll)),
+				Is.EqualTo("""{"type":"mood","value":[]}"""));
+			Assert.That(JsonSerializer.Serialize(TwoFaceCommands.ToggleMood(null, troll)),
+				Is.EqualTo("""{"type":"mood","value":[]}"""));
 		});
 	}
 }

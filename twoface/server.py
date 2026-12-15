@@ -248,6 +248,12 @@ def make_app(cfg, hub: Hub, director_ref: dict, voice_ref: dict, emotes=None,
                 await ws.send_str(json.dumps(d.memory_event()))
                 await ws.send_str(json.dumps(d.desk.public()))
             elif role == "dock":
+                # What the control panel's pickers offer, for docks that show them (the Macro Deck plugin).
+                await ws.send_str(json.dumps({
+                    "type": "options",
+                    "categories": categories.public(),
+                    "moods": list(MOODS),
+                }))
                 await ws.send_str(json.dumps(d.status()))
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT or role not in ("panel", "dock", "polls"):

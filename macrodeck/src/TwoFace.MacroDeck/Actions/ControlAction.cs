@@ -18,7 +18,8 @@ public sealed class ControlAction : IActionDefinition
 		["chat-now"] = TwoFaceCommand.ChatNow,
 		["toggle-emote-only"] = TwoFaceCommand.ToggleEmoteOnly,
 		["toggle-glazing"] = TwoFaceCommand.ToggleGlazing,
-		["clear"] = TwoFaceCommand.Clear
+		["clear"] = TwoFaceCommand.Clear,
+		["toggle-discord"] = TwoFaceCommand.ToggleDiscord
 	};
 
 	private readonly ITwoFaceControls _controls;
@@ -40,7 +41,8 @@ public sealed class ControlAction : IActionDefinition
 				new ActionParameterOption { Value = "chat-now", Label = Strings.Actions.Control.Command.ChatNow() },
 				new ActionParameterOption { Value = "toggle-emote-only", Label = Strings.Actions.Control.Command.ToggleEmoteOnly() },
 				new ActionParameterOption { Value = "toggle-glazing", Label = Strings.Actions.Control.Command.ToggleGlazing() },
-				new ActionParameterOption { Value = "clear", Label = Strings.Actions.Control.Command.Clear() }
+				new ActionParameterOption { Value = "clear", Label = Strings.Actions.Control.Command.Clear() },
+				new ActionParameterOption { Value = "toggle-discord", Label = Strings.Actions.Control.Command.ToggleDiscord() }
 			],
 			label: Strings.Actions.Control.Command.Label(),
 			defaultValue: "toggle-pause",

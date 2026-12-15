@@ -13,7 +13,12 @@ public static class ChatWidgetSamples
 {
 	public static TwoFaceChatState Chatting { get; } = new(
 		TwoFaceLink.Connected,
-		new TwoFaceStatus(Paused: false, EmoteOnly: false, Glaze: true, Stopped: false, Brain: "Chat is live"),
+		new TwoFaceStatus(Paused: false, EmoteOnly: false, Glaze: true, Stopped: false, Brain: "Chat is live")
+		{
+			Moods = ["troll"],
+			Category = "Just Chatting",
+			Discord = "Discord: off"
+		},
 		[
 			new ChatLine("m1", "PixelPirate", "#ff7f50", "chat, left or right?? KEKW"),
 			new ChatLine("m2", "lurk_lord", "#1e90ff", "KEKW"),
@@ -69,11 +74,23 @@ public static class ChatWidgetSamples
 	public static UiElement PreviewControlsOffline() => ControlsWidgetView.Build(
 		new UiState<TwoFaceChatState>(TwoFaceChatState.Offline), NoControls.Instance);
 
+	[UiPreview("Game picker", Profile = UiPreviewProfiles.Widget)]
+	public static UiElement PreviewPicker() => CategoryPickerView.Build(
+		new TwoFaceOptions(
+			[
+				new TwoFaceCategory("Just Chatting", "Not a game"),
+				new TwoFaceCategory("Music", "Not a game"),
+				new TwoFaceCategory("Minecraft", "Sandbox and survival"),
+				new TwoFaceCategory("Fortnite", "Shooters")
+			],
+			ControlsWidgetView.DefaultMoods),
+		"Just Chatting");
+
 	private sealed class NoControls : ITwoFaceControls
 	{
 		public static NoControls Instance { get; } = new();
 
-		public Task<bool> SendAsync(TwoFaceCommand command, CancellationToken cancellationToken = default)
+		public Task<bool> SendAsync(Func<TwoFaceStatus, object> message, CancellationToken cancellationToken = default)
 			=> Task.FromResult(false);
 	}
 }

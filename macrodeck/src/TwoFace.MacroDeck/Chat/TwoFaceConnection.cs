@@ -62,8 +62,9 @@ public sealed class TwoFaceConnection : ITwoFaceControls, IAsyncDisposable
 		previousRun?.Dispose();
 	}
 
-	public async Task<bool> SendAsync(TwoFaceCommand command, CancellationToken cancellationToken = default)
+	public async Task<bool> SendAsync(Func<TwoFaceStatus, object> message, CancellationToken cancellationToken = default)
 	{
+		ArgumentNullException.ThrowIfNull(message);
 		var socket = _socket;
 		var state = State.Peek();
 		if (socket is null || socket.State != WebSocketState.Open || state.Link != TwoFaceLink.Connected)
@@ -71,7 +72,7 @@ public sealed class TwoFaceConnection : ITwoFaceControls, IAsyncDisposable
 			return false;
 		}
 
-		var bytes = JsonSerializer.SerializeToUtf8Bytes(TwoFaceCommands.ToMessage(command, state.Status));
+		var bytes = JsonSerializer.SerializeToUtf8Bytes(message(state.Status));
 		await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
 		try
 		{
@@ -80,7 +81,7 @@ public sealed class TwoFaceConnection : ITwoFaceControls, IAsyncDisposable
 		}
 		catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
 		{
-			_logger.Warning("Sending {Command} to TwoFace failed: {Error}", command, ex.Message);
+			_logger.Warning("Sending a command to TwoFace failed: {Error}", ex.Message);
 			return false;
 		}
 		finally

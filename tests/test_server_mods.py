@@ -95,3 +95,25 @@ async def test_polls_dock_gets_no_chat(real):
     except asyncio.TimeoutError:
         pass
     assert "chat" not in seen
+
+
+async def test_dock_gets_the_panels_choices(real, tmp_path, monkeypatch):
+    """The Macro Deck plugin's controls widget builds its game picker and mood buttons from this."""
+    from twoface import categories
+    monkeypatch.setattr(categories, "STATE", tmp_path / "twoface_state.json")  # not your real picked game
+    client, _, d = real
+    ws = await client.ws_connect("/ws?role=dock")
+    options = await first_of_type(ws, "options")
+    assert {"name": "Just Chatting", "group": "Not a game"} in options["categories"]
+    assert "troll" in options["moods"] and "normal" not in options["moods"]
+    status = await first_of_type(ws, "status")
+    assert {"speed", "moods", "category", "discord_listen", "discord"} <= set(status)
+    await ws.send_json({"type": "speed", "value": "busy"})
+    await ws.send_json({"type": "mood", "value": ["troll", "hype"]})
+    await ws.send_json({"type": "category", "value": "Minecraft"})
+    import asyncio
+    for _ in range(50):
+        if d.speed == "busy" and d.moods == ["troll", "hype"] and d.category == "Minecraft":
+            break
+        await asyncio.sleep(0.05)
+    assert (d.speed, d.moods, d.category) == ("busy", ["troll", "hype"], "Minecraft")

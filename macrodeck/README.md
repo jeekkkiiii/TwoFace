@@ -4,15 +4,21 @@ A Macro Deck 3 plugin that puts your TwoFace chat on your deck.
 
 - **TwoFace chat widget**: the live chat, with names in their colours. From 2x2 up it also shows TwoFace's
   status.
-- **TwoFace controls widget**: the OBS dock's quick buttons: **Pause/Resume**, **Chat now**, **Emote only**,
-  **Glazing** and **Clear**. A button lights up in TwoFace purple while its mode is on. A wide widget puts
-  them in a row, a tall one in a column, a square one in a grid, and from 2x2 up TwoFace's status shows
-  on top.
-- **TwoFace control action**: the same five buttons as an action, for an ordinary deck button or an
-  automation.
+- **TwoFace controls widget**: TwoFace's controls. A button lights up in TwoFace purple while its mode is on.
+  - Small (up to 2x2): the OBS dock's quick buttons: **Pause/Resume**, **Chat now**, **Emote only**,
+    **Glazing** and **Clear**. A wide widget puts them in a row, a tall one in a column, a square one in a
+    grid, and at 2x2 TwoFace's status shows on top.
+  - 3x3 and up: the whole control panel. **What you're streaming** (tap it to pick the game from TwoFace's
+    list, on the device you tapped), **Pause**, **Chat now** and **Clear**, **Chat speed** (Quiet, Normal,
+    Busy), **Chat mood** (Normal plus the ten moods; tap several for a mix, Normal clears them),
+    **Glazing**, **Emote only**, **Discord** (Listen on Discord) and Discord's status line.
+- **TwoFace control action**: the quick buttons and Listen on Discord as an action, for an ordinary deck
+  button or an automation.
 
-It talks to TwoFace the way the OBS dock does (`/ws?role=dock`), so nothing in TwoFace needs changing. It
-connects by itself when TwoFace starts and shows "TwoFace isn't running" while it's closed.
+It talks to TwoFace the way the OBS dock does (`/ws?role=dock`). It connects by itself when TwoFace starts
+and shows "TwoFace isn't running" while it's closed. The game list and the full panel need TwoFace from this
+same version of the repository, which sends its games and moods to the dock; an older TwoFace still works
+with the quick buttons.
 
 ## Install
 
@@ -22,8 +28,8 @@ connects by itself when TwoFace starts and shows "TwoFace isn't running" while i
    are signed.)
 4. Unlock the deck, click an empty cell, and pick **TwoFace chat** under **Select Widget Type**. Drag its
    corner to make it as big as you like.
-5. Click another empty cell and pick **TwoFace controls** for the buttons. They fit any size; 3x1 or 2x2
-   is comfortable.
+5. Click another empty cell and pick **TwoFace controls** for the buttons. They fit any size; drag it to
+   3x3 or bigger for the whole control panel.
 
 The two widgets are independent: put them side by side, or in different folders.
 
@@ -83,14 +89,17 @@ src/TwoFace.MacroDeck/
   PluginIntegration.cs        the two widget types, their sessions, the action and the settings
   SettingsFlow.cs             the optional settings: address, port, access token
   Chat/TwoFaceConnection.cs   the one socket to TwoFace, reconnecting while TwoFace is closed
-  Chat/TwoFaceChatState.cs    TwoFace's chat, clear and status events folded into what the widget shows
-  Chat/TwoFaceCommand.cs      the quick buttons and the dock messages they send
+  Chat/TwoFaceChatState.cs    TwoFace's chat, clear, status and options events folded into what the widgets show
+  Chat/TwoFaceCommand.cs      the buttons, speed, mood and game, and the dock messages they send
   Widget/ChatWidgetView.cs    the chat widget: chat only on small tiles, with a header from 2x2
-  Widget/ControlsWidgetView.cs the controls widget: the buttons in a row, column or grid by tile shape
+  Widget/ControlsWidgetView.cs the controls widget: quick buttons by tile shape, the whole panel from 3x3
+  Widget/CategoryPickerView.cs the "what you're streaming" dialog
+  Widget/ViewSession.cs       the session adapter, which keeps who tapped for the dialog
   Widget/ChatWidgetSamples.cs the widget picker's sample and the [UiPreview] scenarios
   Actions/ControlAction.cs    the TwoFace control action
 tests/TwoFace.MacroDeck.Tests/
   ConnectionTests.cs          the connection against a stand-in TwoFace socket on loopback
+  PanelTests.cs               the panel's buttons and the game picker
 ```
 
 ## AI

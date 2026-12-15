@@ -42,7 +42,8 @@ public sealed class PluginIntegration : IPluginIntegration, IWidgetTypeProvider,
 	public IReadOnlyList<UiSurfaceDeclaration> Surfaces { get; } =
 	[
 		new() { Kind = UiSurfaceKinds.Widget, SessionMode = UiSessionModes.Shared },
-		new() { Kind = UiSurfaceKinds.Preview, SessionMode = UiSessionModes.Shared }
+		new() { Kind = UiSurfaceKinds.Preview, SessionMode = UiSessionModes.Shared },
+		new() { Kind = UiSurfaceKinds.Dialog, SessionMode = UiSessionModes.Exclusive }
 	];
 
 	public bool RequiresConfiguration => false;
@@ -70,6 +71,13 @@ public sealed class PluginIntegration : IPluginIntegration, IWidgetTypeProvider,
 	public Task<IUiSession?> CreateSessionAsync(UiSessionRequest request, CancellationToken cancellationToken)
 	{
 		var surface = request.Surface;
+		if (CategoryPickerView.IsFor(surface))
+		{
+			var current = _connection.State.Peek();
+			var picker = CategoryPickerView.Build(current.Options, current.Status.Category);
+			return Task.FromResult<IUiSession?>(new ViewSession(new UiView(surface, picker)));
+		}
+
 		var isChat = _chatWidgetType is not null && UiWidgetSurface.IsFor(surface, _chatWidgetType);
 		var isControls = _controlsWidgetType is not null && UiWidgetSurface.IsFor(surface, _controlsWidgetType);
 		if (!isChat && !isControls)
@@ -82,10 +90,11 @@ public sealed class PluginIntegration : IPluginIntegration, IWidgetTypeProvider,
 			? new UiState<TwoFaceChatState>(ChatWidgetSamples.Chatting)
 			: _connection.State;
 		var radius = UiWidgetSafeArea.RadiusOf(surface);
+		var origins = new UiOriginScope();
 		var root = isChat
 			? ChatWidgetView.Build(state, radius)
-			: ControlsWidgetView.Build(state, _connection, radius);
-		return Task.FromResult<IUiSession?>(new ViewSession(new UiView(surface, root)));
+			: ControlsWidgetView.Build(state, _connection, radius, origins);
+		return Task.FromResult<IUiSession?>(new ViewSession(new UiView(surface, root), origins));
 	}
 
 	public Task ShutdownAsync() => Task.CompletedTask;

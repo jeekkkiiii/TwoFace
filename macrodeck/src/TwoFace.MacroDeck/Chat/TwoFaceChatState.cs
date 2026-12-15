@@ -11,9 +11,29 @@ public enum TwoFaceLink
 	Connected
 }
 
+/// <param name="Moods">The moods chat is in; empty means normal chat.</param>
+/// <param name="Discord">TwoFace's own line about the Discord bot, shown as it sends it.</param>
 public sealed record TwoFaceStatus(bool Paused, bool EmoteOnly, bool Glaze, bool Stopped, string Brain)
 {
 	public static TwoFaceStatus Unknown { get; } = new(false, false, false, false, string.Empty);
+
+	public string Speed { get; init; } = "normal";
+
+	public IReadOnlyList<string> Moods { get; init; } = [];
+
+	public bool DiscordListen { get; init; }
+
+	public string Discord { get; init; } = string.Empty;
+
+	public string Category { get; init; } = string.Empty;
+}
+
+public sealed record TwoFaceCategory(string Name, string Group);
+
+/// <summary>What the control panel's pickers offer: the games and the moods. Sent once per connection.</summary>
+public sealed record TwoFaceOptions(IReadOnlyList<TwoFaceCategory> Categories, IReadOnlyList<string> Moods)
+{
+	public static TwoFaceOptions None { get; } = new([], []);
 }
 
 /// <param name="Color">A <c>#rrggbb</c> name colour, or null when TwoFace sent none the deck can draw.</param>
@@ -24,6 +44,8 @@ public sealed record ChatLine(string Key, string Name, string? Color, string Tex
 /// </summary>
 public sealed record TwoFaceChatState(TwoFaceLink Link, TwoFaceStatus Status, IReadOnlyList<ChatLine> Lines)
 {
+	public TwoFaceOptions Options { get; init; } = TwoFaceOptions.None;
+
 	public const int MaxLines = 40;
 
 	// TwoFace caps its own messages far below this; the cap keeps a tree under the host's limits regardless.
@@ -38,7 +60,7 @@ public sealed record TwoFaceChatState(TwoFaceLink Link, TwoFaceStatus Status, IR
 	public static TwoFaceChatState Connected { get; } = new(TwoFaceLink.Connected, TwoFaceStatus.Unknown, []);
 
 	/// <summary>
-	/// Folds one event from TwoFace's <c>/ws?role=dock</c> socket into the state. Events this widget does not
+	/// Folds one event from TwoFace's <c>/ws?role=dock</c> socket into the state. Events the widgets do not
 	/// draw (polls, emote lists) leave it unchanged.
 	/// </summary>
 	public TwoFaceChatState Apply(JsonElement ev)
@@ -53,6 +75,7 @@ public sealed record TwoFaceChatState(TwoFaceLink Link, TwoFaceStatus Status, IR
 			"chat" => WithLine(ev),
 			"clear" => this with { Lines = [] },
 			"status" => this with { Status = ReadStatus(ev) },
+			"options" => this with { Options = ReadOptions(ev) },
 			_ => this
 		};
 	}
@@ -89,7 +112,41 @@ public sealed record TwoFaceChatState(TwoFaceLink Link, TwoFaceStatus Status, IR
 			ReadBool(ev, "emote_only"),
 			ReadBool(ev, "glaze"),
 			ReadBool(ev, "stopped"),
-			ReadString(ev, "brain"));
+			ReadString(ev, "brain"))
+		{
+			Speed = ReadString(ev, "speed") is { Length: > 0 } speed ? speed : "normal",
+			Moods = ReadStrings(ev, "moods"),
+			DiscordListen = ReadBool(ev, "discord_listen"),
+			Discord = ReadString(ev, "discord"),
+			Category = ReadString(ev, "category")
+		};
+	}
+
+	private static TwoFaceOptions ReadOptions(JsonElement ev)
+	{
+		var categories = new List<TwoFaceCategory>();
+		if (ev.TryGetProperty("categories", out var list) && list.ValueKind == JsonValueKind.Array)
+		{
+			foreach (var item in list.EnumerateArray())
+			{
+				if (item.ValueKind == JsonValueKind.Object && ReadString(item, "name") is { Length: > 0 } name)
+				{
+					categories.Add(new TwoFaceCategory(Truncate(name, MaxNameLength * 2), ReadString(item, "group")));
+				}
+			}
+		}
+
+		return new TwoFaceOptions(categories, ReadStrings(ev, "moods"));
+	}
+
+	private static List<string> ReadStrings(JsonElement ev, string name)
+	{
+		return ev.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
+			? [.. value.EnumerateArray()
+				.Where(item => item.ValueKind == JsonValueKind.String)
+				.Select(item => item.GetString()!.Trim())
+				.Where(item => item.Length > 0)]
+			: [];
 	}
 
 	private static string ReadString(JsonElement ev, string name)

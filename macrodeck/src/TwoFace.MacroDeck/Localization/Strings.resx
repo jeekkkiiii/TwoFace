@@ -68,7 +68,7 @@
     <value>TwoFace control</value>
   </data>
   <data name="Actions.Control.Description" xml:space="preserve">
-    <value>Does what one of the OBS dock's quick buttons does: pause or resume chat, chat now, emote only, glazing, or clear chat.</value>
+    <value>Does what one of the OBS dock's quick buttons does: pause or resume chat, chat now, emote only, glazing, clear chat, or listen on Discord.</value>
   </data>
   <data name="Actions.Control.Command.Label" xml:space="preserve">
     <value>What to do</value>
@@ -120,5 +120,41 @@
   </data>
   <data name="Setup.InvalidPort" xml:space="preserve">
     <value>Enter a port from 1 to 65535.</value>
+  </data>
+  <data name="Actions.Control.Command.ToggleDiscord" xml:space="preserve">
+    <value>Listen on Discord on or off</value>
+  </data>
+  <data name="Widget.Buttons.Discord" xml:space="preserve">
+    <value>Discord</value>
+  </data>
+  <data name="Panel.Streaming" xml:space="preserve">
+    <value>What you're streaming</value>
+  </data>
+  <data name="Panel.PickGame" xml:space="preserve">
+    <value>Pick what you're streaming</value>
+  </data>
+  <data name="Panel.SpeedLabel" xml:space="preserve">
+    <value>Chat speed</value>
+  </data>
+  <data name="Panel.Speeds.Quiet" xml:space="preserve">
+    <value>Quiet</value>
+  </data>
+  <data name="Panel.Speeds.Normal" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Panel.Speeds.Busy" xml:space="preserve">
+    <value>Busy</value>
+  </data>
+  <data name="Panel.MoodLabel" xml:space="preserve">
+    <value>Chat mood</value>
+  </data>
+  <data name="Panel.Moods.Normal" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Picker.Title" xml:space="preserve">
+    <value>What you're streaming</value>
+  </data>
+  <data name="Picker.Empty" xml:space="preserve">
+    <value>TwoFace hasn't sent its list of games yet. Is it running?</value>
   </data>
 </root>
