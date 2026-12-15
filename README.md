@@ -78,7 +78,7 @@ password = "the password from OBS"
 
 The first launch takes a few minutes. It installs what it needs and downloads the speech-to-text model (about 500 MB). After that it starts in seconds.
 
-On Windows, TwoFace runs as one window: **closing the window stops TwoFace** (and the chat in OBS), so minimise it while you stream. Prefer the old terminal window? Run `start.bat --console`.
+On Windows, TwoFace runs as one window: **closing the window stops TwoFace** (and the chat in OBS), so minimise it while you stream: it goes to the system tray (by the clock), and clicking the TwoFace icon there brings it back. Right-click the icon to quit TwoFace. Prefer the old terminal window? Run `start.bat --console`.
 
 ### 5. Add the chat to OBS
 

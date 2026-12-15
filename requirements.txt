@@ -3,6 +3,7 @@ anthropic>=2.17
 aiohttp>=3.13.2  # py-cord (Discord) needs this one
 Pillow>=10.0
 tomlkit>=0.12
+pystray>=0.19; sys_platform == "win32"  # the desktop app's system tray icon
 
 # Watching the screen
 obsws-python>=1.7
