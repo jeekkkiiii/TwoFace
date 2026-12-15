@@ -3,7 +3,7 @@
   "manifestVersion": 1,
   "id": "com.jeekkkiiii.twoface",
   "name": "TwoFace",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Your TwoFace AI chat on the deck: the live chat and quick controls in one widget.",
   "icon": "Assets/icon.svg",
   "entrypoints": {

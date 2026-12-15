@@ -12,7 +12,7 @@ namespace TwoFace.MacroDeck.Widget;
 /// <summary>
 /// The TwoFace controls widget. Small tiles get the OBS dock's quick buttons, laid out for the tile's shape: one
 /// row when wide, a column when tall, a 2-2-1 grid when square, with the title and status on top from 2x2. From
-/// 3x3 it is TwoFace's whole control panel: what you're streaming, the quick buttons, chat speed, chat mood,
+/// 3x3, and on a tall tile from 2x4, it is TwoFace's whole control panel: what you're streaming, the quick buttons, chat speed, chat mood,
 /// glazing, emote only and Listen on Discord.
 /// </summary>
 public static class ControlsWidgetView
@@ -23,8 +23,6 @@ public static class ControlsWidgetView
 	/// <summary>The moods TwoFace's control panel offers, used until TwoFace has sent its own list.</summary>
 	public static readonly IReadOnlyList<string> DefaultMoods =
 		["cheerful", "hype", "wholesome", "empathetic", "chill", "troll", "prank", "stupid", "roast", "brainrot"];
-
-	private const int MoodsPerRow = 4;
 
 	private static readonly UiLength _labelSize = UiLength.Capped(0.08, 10);
 
@@ -69,7 +67,14 @@ public static class ControlsWidgetView
 				{
 					MinWidth = 3,
 					MinHeight = 3,
-					Content = Panel(state, controls, origins, safeArea)
+					Content = Panel("panel", 4, state, controls, origins, safeArea)
+				},
+				new UiResponsiveVariant
+				{
+					// A tall, narrow tile has the room too, with fewer mood chips to a row.
+					MinWidth = 2,
+					MinHeight = 4,
+					Content = Panel("narrowPanel", 3, state, controls, origins, safeArea)
 				},
 				new UiResponsiveVariant
 				{
@@ -103,6 +108,8 @@ public static class ControlsWidgetView
 
 	/// <summary>The whole control panel, top to bottom in the order TwoFace's own panel has it.</summary>
 	private static UiStack Panel(
+		string key,
+		int moodsPerRow,
 		UiState<TwoFaceChatState> state,
 		ITwoFaceControls controls,
 		UiOriginScope? origins,
@@ -110,11 +117,11 @@ public static class ControlsWidgetView
 	{
 		var moods = new List<UiElement> { MoodChip(null, state, controls) };
 		moods.AddRange(DefaultMoods.Select(mood => MoodChip(mood, state, controls)));
-		var moodRows = moods.Chunk(MoodsPerRow).Select((row, index) => Row("moods" + index, row)).ToList();
+		var moodRows = moods.Chunk(moodsPerRow).Select((row, index) => Row("moods" + index, row)).ToList();
 
 		return new UiStack
 		{
-			Key = "panel",
+			Key = key,
 			Padding = padding,
 			Gap = _buttonGap,
 			Children =

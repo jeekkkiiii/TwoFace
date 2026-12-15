@@ -5,10 +5,10 @@ A Macro Deck 3 plugin that puts your TwoFace chat on your deck.
 - **TwoFace chat widget**: the live chat, with names in their colours. From 2x2 up it also shows TwoFace's
   status.
 - **TwoFace controls widget**: TwoFace's controls. A button lights up in TwoFace purple while its mode is on.
-  - Small (up to 2x2): the OBS dock's quick buttons: **Pause/Resume**, **Chat now**, **Emote only**,
+  - Small (up to 2x3): the OBS dock's quick buttons: **Pause/Resume**, **Chat now**, **Emote only**,
     **Glazing** and **Clear**. A wide widget puts them in a row, a tall one in a column, a square one in a
     grid, and at 2x2 TwoFace's status shows on top.
-  - 3x3 and up: the whole control panel. **What you're streaming** (tap it to pick the game from TwoFace's
+  - 3x3 and up, or a tall 2x4 and up: the whole control panel. **What you're streaming** (tap it to pick the game from TwoFace's
     list, on the device you tapped), **Pause**, **Chat now** and **Clear**, **Chat speed** (Quiet, Normal,
     Busy), **Chat mood** (Normal plus the ten moods; tap several for a mix, Normal clears them),
     **Glazing**, **Emote only**, **Discord** (Listen on Discord) and Discord's status line.
@@ -29,7 +29,7 @@ with the quick buttons.
 4. Unlock the deck, click an empty cell, and pick **TwoFace chat** under **Select Widget Type**. Drag its
    corner to make it as big as you like.
 5. Click another empty cell and pick **TwoFace controls** for the buttons. They fit any size; drag it to
-   3x3 or bigger for the whole control panel.
+   3x3 or bigger, or 2 wide and 4 tall, for the whole control panel.
 
 The two widgets are independent: put them side by side, or in different folders.
 
