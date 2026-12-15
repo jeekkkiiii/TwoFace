@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schemas.macro-deck.app/plugin-manifest-v1.schema.json",
+  "manifestVersion": 1,
+  "id": "com.jeekkkiiii.twoface",
+  "name": "TwoFace",
+  "version": "1.0.0",
+  "description": "Your TwoFace AI chat on the deck: the live chat and quick controls in one widget.",
+  "icon": "Assets/icon.svg",
+  "entrypoints": {
+    "win-x64": {
+      "executable": "runtimes/win-x64/TwoFace.MacroDeck.dll",
+      "runtime": {
+        "kind": "FrameworkDependent",
+        "dotnetVersion": "10.0"
+      }
+    },
+    "osx-arm64": {
+      "executable": "runtimes/osx-arm64/TwoFace.MacroDeck.dll",
+      "runtime": {
+        "kind": "FrameworkDependent",
+        "dotnetVersion": "10.0"
+      }
+    },
+    "linux-x64": {
+      "executable": "runtimes/linux-x64/TwoFace.MacroDeck.dll",
+      "runtime": {
+        "kind": "FrameworkDependent",
+        "dotnetVersion": "10.0"
+      }
+    }
+  },
+  "publisher": {
+    "name": "jeekkkiiii"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/jeekkkiiii/TwoFace",
+  "ai": {
+    "interaction": false,
+    "generatedContent": true,
+    "generatedAssets": false,
+    "services": [
+      "Claude (through TwoFace)"
+    ]
+  },
+  "compatibility": {
+    "macroDeck": ">=3.0.0-0"
+  }
+}

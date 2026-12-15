@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/solution/">
+    <File Path="AGENTS.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/TwoFace.MacroDeck/TwoFace.MacroDeck.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TwoFace.MacroDeck.Tests/TwoFace.MacroDeck.Tests.csproj" />
+  </Folder>
+</Solution>
