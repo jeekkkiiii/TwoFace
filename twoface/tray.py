@@ -16,6 +16,8 @@ from .config import ROOT
 
 log = logging.getLogger("twoface")
 TITLE = "TwoFace"  # what the control panel calls itself in its own window (panel.html, ?app=1)
+TITLES = {TITLE, "TwoFace control panel"}  # the second: before the page has set its title
+NOT_FOUND_AFTER = 30  # seconds: no TwoFace window found by then, the log says which windows there are
 CLASS = "Chrome_WidgetWin_1"  # Edge's and Chrome's windows
 ICON = ROOT / "twoface" / "static" / "icon.png"
 POLL = 0.25  # seconds between looks at the window
@@ -55,9 +57,22 @@ class _Win32:
         found: list[int] = []
 
         def check(hwnd, _):
-            if (self.u.IsWindowVisible(hwnd) and self._text(self.u.GetWindowTextW, hwnd) == TITLE
+            if (self.u.IsWindowVisible(hwnd) and self._text(self.u.GetWindowTextW, hwnd) in TITLES
                     and self._text(self.u.GetClassNameW, hwnd) == CLASS):
                 found.append(hwnd)
+            return True
+
+        self.u.EnumWindows(self.EnumProc(check), 0)
+        return found
+
+    def named_twoface(self) -> list[str]:
+        """For the log when no TwoFace window is found: every visible window with TwoFace in its title."""
+        found: list[str] = []
+
+        def check(hwnd, _):
+            title = self._text(self.u.GetWindowTextW, hwnd)
+            if self.u.IsWindowVisible(hwnd) and "twoface" in title.lower():
+                found.append(f"{title!r} ({self._text(self.u.GetClassNameW, hwnd)})")
             return True
 
         self.u.EnumWindows(self.EnumProc(check), 0)
@@ -89,6 +104,7 @@ class Tray:
         self.win = win32
         self.hidden: set[int] = set()  # windows in the tray
         self.icon = None
+        self.seen = False  # a TwoFace window was found at least once
         self._stop = threading.Event()
         self._lock = threading.Lock()
 
@@ -98,8 +114,11 @@ class Tray:
         with self._lock:
             self.hidden = {h for h in self.hidden if self.win.exists(h)}
             for hwnd in self.win.twoface_windows():
+                self.seen = True
                 if self.win.minimised(hwnd):
                     self.win.hide(hwnd)
+                    if hwnd not in self.hidden:
+                        log.info("TwoFace is in the system tray: click its icon by the clock to bring it back.")
                     self.hidden.add(hwnd)
 
     def show(self) -> None:
@@ -125,10 +144,20 @@ class Tray:
         self.quit_twoface()
 
     def _watch(self) -> None:
+        looks, warned = 0, False
         while not self._stop.wait(POLL):
+            looks += 1
             try:
                 self.check()
-            except Exception:  # noqa: BLE001  never worth stopping TwoFace over
+                if not self.seen and not warned and looks * POLL >= NOT_FOUND_AFTER:
+                    warned = True
+                    log.warning("Minimise to tray: couldn't find the TwoFace window, so minimising keeps it on "
+                                "the taskbar. Windows with TwoFace in their title: %s",
+                                ", ".join(self.win.named_twoface()) or "none")
+            except Exception as e:  # noqa: BLE001  never worth stopping TwoFace over
+                if not warned:
+                    warned = True
+                    log.warning("Minimise to tray stopped working (%s).", e)
                 log.debug("Tray watcher", exc_info=True)
 
     # -- start and stop -----------------------------------------------------------------------------------
@@ -149,6 +178,7 @@ class Tray:
             return False
         threading.Thread(target=self.icon.run, name="tray-icon", daemon=True).start()
         threading.Thread(target=self._watch, name="tray-watch", daemon=True).start()
+        log.info("Tray icon ready: minimising the TwoFace window puts it in the system tray.")
         return True
 
     def stop(self) -> None:
