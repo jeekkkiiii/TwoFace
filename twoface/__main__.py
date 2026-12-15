@@ -182,7 +182,7 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
        http://{shown}:{port}/panel{q}
   3. Optional: chat and quick controls inside OBS. Docks > Custom Browser Docks, URL:
        http://{shown}:{port}/dock{q}
-""" + ("  Closing the TwoFace window stops it.\n" if args.app else "  Press Ctrl+C to stop.\n"))
+""" + ("  Closing the TwoFace window stops it. Minimising it puts it in the system tray.\n" if args.app else "  Press Ctrl+C to stop.\n"))
     if args.app and not restarted:
         desktop.open_window(app_url(cfg))
 
@@ -236,6 +236,16 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
                 log.info("The TwoFace window was closed, so TwoFace is stopping.")
                 return
 
+    # Desktop app on Windows: minimising the window sends it to the system tray; the tray icon brings it back.
+    quit_requested = asyncio.Event()
+    tray = None
+    if args.app:
+        from .tray import Tray
+
+        tray = Tray(lambda: desktop.open_window(app_url(cfg)), lambda: loop.call_soon_threadsafe(quit_requested.set))
+        if not tray.start():
+            tray = None
+
     restart_wait = asyncio.create_task(hub.restart.wait())
     tasks = [asyncio.create_task(director.run()), asyncio.create_task(status_pump()),
              asyncio.create_task(slow_status()), asyncio.create_task(perf_pump()), restart_wait]
@@ -245,6 +255,8 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
         # First launch: fetch the Twitch, BTTV and 7TV emote pictures once (a few MB). After that they're on this PC.
         log.info("Downloading Twitch, BTTV and 7TV emotes for the first time...")
         tasks.append(asyncio.create_task(emotes.download()))
+    if tray is not None:
+        tasks.append(asyncio.create_task(quit_requested.wait()))  # Quit TwoFace, in the tray icon's menu
     closing = asyncio.create_task(window_closed()) if args.app else None
     try:
         done, _ = await asyncio.wait(tasks + ([closing] if closing else []), return_when=asyncio.FIRST_COMPLETED)
@@ -255,8 +267,12 @@ async def amain(args, cfg, cfg_path, windowed: bool = False) -> Restart | None:
             await asyncio.sleep(0.3)  # let the "Restarting..." message reach the control panel
             return Restart(new_port=hub.restart_new_port)
     finally:
+        if quit_requested.is_set():
+            log.info("Quit from the tray icon, so TwoFace is stopping.")
         for t in tasks + ([closing] if closing else []):
             t.cancel()
+        if tray is not None:
+            tray.stop()
         if "listener" in voice_ref:
             voice_ref["listener"].stop()
         if "friends_stt" in voice_ref:
